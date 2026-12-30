@@ -139,17 +139,17 @@ func (r *Renderer) Render(s metrics.Snapshot, st State) *image.RGBA {
 
 	// Footer hint bar
 	fy := r.padY + 1835
-	hint := "PWR: Sleep  |  VOL+/-: Page  |  Hold V+: Bright  |  Hold V-: Always-ON"
+	hint := "电源:息屏  |  音量+/-:切页  |  长按V+:亮度  |  长按V-:常亮"
 	if st.Page == PageActions {
-		hint = "VOL+/-: Select  |  PWR: Execute  |  Hold V+: Bright  |  Hold V-: Always-ON"
+		hint = "音量+/-:选择  |  电源:执行  |  长按V+:亮度  |  长按V-:常亮"
 	}
-	fb.DrawTextCenter(img, r.fonts.Face("mono", 22), 540, fy, hint, colDim)
+	fb.DrawTextCenter(img, r.fonts.Face("cjk", 22), 540, fy, hint, colDim)
 
 	// Toast pill
 	if st.Toast != "" && time.Now().Before(st.ToastUntil) {
 		fb.FillRoundRect(img, 140, fy-95, 800, 62, 16, color.RGBA{20, 45, 60, 255})
 		fb.StrokeRoundRect(img, 140, fy-95, 800, 62, 16, 2, colCyan)
-		fb.DrawTextCenter(img, r.fonts.Face("bold", 28), 540, fy-54, st.Toast, colWhite)
+		fb.DrawTextCenter(img, r.fonts.Face("cjk-bold", 28), 540, fy-54, st.Toast, colWhite)
 	}
 
 	// Webhook notification overlay
@@ -167,19 +167,19 @@ func (r *Renderer) drawHeader(img *image.RGBA, y int, s metrics.Snapshot, st Sta
 
 	// Big live clock
 	fb.DrawText(img, r.fonts.Face("bold", 78), x+34, y+92, s.Timestamp.Format("15:04:05"), colCyan)
-	fb.DrawText(img, r.fonts.Face("mono", 26), x+38, y+132,
-		fmt.Sprintf("%s  |  %s  |  Debian %s", s.Timestamp.Format("2006-01-02"), s.Hostname, s.DebianVer), colDim)
+	fb.DrawText(img, r.fonts.Face("cjk", 26), x+38, y+132,
+		fmt.Sprintf("%s  |  %s  |  Debian %s", fmtDateZH(s.Timestamp), s.Hostname, s.DebianVer), colDim)
 
 	// Right badges: Page + Mode + Brightness
-	modeStr := "AUTO 30s"
+	modeStr := "30秒自动息屏"
 	modeCol := colDim
 	if st.AlwaysOn {
-		modeStr = "ALWAYS ON"
+		modeStr = "常亮防烧屏"
 		modeCol = colMagenta
 	}
-	fb.DrawTextRight(img, r.fonts.Face("bold", 34), x+w-34, y+58, fmt.Sprintf("PAGE %d/%d", st.Page+1, TotalPages), colWhite)
-	fb.DrawTextRight(img, r.fonts.Face("bold", 24), x+w-34, y+96, modeStr, modeCol)
-	fb.DrawTextRight(img, r.fonts.Face("mono", 22), x+w-34, y+128, "BL:"+st.BrightnessTag+"  UP:"+fmtUptime(s.UptimeSec), colDim)
+	fb.DrawTextRight(img, r.fonts.Face("cjk-bold", 34), x+w-34, y+58, fmt.Sprintf("第 %d/%d 页", st.Page+1, TotalPages), colWhite)
+	fb.DrawTextRight(img, r.fonts.Face("cjk-bold", 24), x+w-34, y+96, modeStr, modeCol)
+	fb.DrawTextRight(img, r.fonts.Face("cjk", 22), x+w-34, y+128, "亮度:"+fmtBrightZH(st.BrightnessTag)+"  运行:"+fmtUptime(s.UptimeSec), colDim)
 
 	// 6 Health pills row
 	keys := []string{"UFS", "CHG", "THM", "SSH", "DKR", "TS"}
@@ -214,7 +214,7 @@ func (r *Renderer) drawOverview(img *image.RGBA, y int, s metrics.Snapshot) {
 	ch := 470
 	fb.FillRoundRect(img, x, y, w, ch, 24, colCard)
 	fb.StrokeRoundRect(img, x, y, w, ch, 24, 2, colBorder)
-	fb.DrawText(img, r.fonts.Face("bold", 28), x+34, y+48, "COMPUTE & THERMAL (60s LIVE)", colCyan)
+	fb.DrawText(img, r.fonts.Face("cjk-bold", 28), x+34, y+48, "算力与温度 (60s 实时)", colCyan)
 	fb.DrawTextRight(img, r.fonts.Face("bold", 26), x+w-34, y+48, s.ThermalTier, tierColor(s.ThermalTier))
 
 	// Big KPI numbers
@@ -241,7 +241,7 @@ func (r *Renderer) drawOverview(img *image.RGBA, y int, s metrics.Snapshot) {
 	mh := 365
 	fb.FillRoundRect(img, x, y, w, mh, 24, colCard)
 	fb.StrokeRoundRect(img, x, y, w, mh, 24, 2, colBorder)
-	fb.DrawText(img, r.fonts.Face("bold", 28), x+34, y+48, "MEMORY, ZRAM & STORAGE", colCyan)
+	fb.DrawText(img, r.fonts.Face("cjk-bold", 28), x+34, y+48, "内存 / ZRAM / 存储", colCyan)
 
 	r.drawLabeledBar(img, x+34, y+86, w-68, "RAM",
 		fmt.Sprintf("%d / %d MiB (%.0f%%)", s.MemUsedMB, s.MemTotalMB, s.MemPct),
@@ -258,7 +258,7 @@ func (r *Renderer) drawOverview(img *image.RGBA, y int, s metrics.Snapshot) {
 	nh := 315
 	fb.FillRoundRect(img, x, y, w, nh, 24, colCard)
 	fb.StrokeRoundRect(img, x, y, w, nh, 24, 2, colBorder)
-	fb.DrawText(img, r.fonts.Face("bold", 28), x+34, y+48, "NETWORK & CONTAINERS", colCyan)
+	fb.DrawText(img, r.fonts.Face("cjk-bold", 28), x+34, y+48, "网络与容器", colCyan)
 	fb.DrawTextRight(img, r.fonts.Face("bold", 26), x+w-34, y+48,
 		fmt.Sprintf("Docker: %d / %d", s.DockerRun, s.DockerTotal), colGreen)
 
@@ -286,12 +286,12 @@ func (r *Renderer) drawOverview(img *image.RGBA, y int, s metrics.Snapshot) {
 	ph := 275
 	fb.FillRoundRect(img, x, y, w, ph, 24, colCard)
 	fb.StrokeRoundRect(img, x, y, w, ph, 24, 2, colBorder)
-	fb.DrawText(img, r.fonts.Face("bold", 28), x+34, y+48, "POWER & CHARGE GUARD", colCyan)
+	fb.DrawText(img, r.fonts.Face("cjk-bold", 28), x+34, y+48, "电源与电池保护", colCyan)
 	chgCol := colCyan
 	if s.ChgMode == "auto" {
 		chgCol = colGreen
 	}
-	fb.DrawTextRight(img, r.fonts.Face("bold", 26), x+w-34, y+48, s.ChgMode+" [60-80%]", chgCol)
+	fb.DrawTextRight(img, r.fonts.Face("cjk-bold", 26), x+w-34, y+48, fmtChgZH(s.ChgMode)+" [60-80%]", chgCol)
 
 	r.drawLabeledBar(img, x+34, y+86, w-68, "BATTERY",
 		fmt.Sprintf("%d%% (%s)  %.1f°C", s.BatPct, s.BatStatus, s.BatTempC),
@@ -314,7 +314,7 @@ func (r *Renderer) drawThermalAndCores(img *image.RGBA, y int, s metrics.Snapsho
 	ch := 650
 	fb.FillRoundRect(img, x, y, w, ch, 24, colCard)
 	fb.StrokeRoundRect(img, x, y, w, ch, 24, 2, colBorder)
-	fb.DrawText(img, r.fonts.Face("bold", 28), x+34, y+48, "CPU CORES · FREQ, LOAD & TEMP", colCyan)
+	fb.DrawText(img, r.fonts.Face("cjk-bold", 28), x+34, y+48, "8核频率 / 负载 / 温度", colCyan)
 	fb.DrawTextRight(img, r.fonts.Face("bold", 26), x+w-34, y+48, s.ThermalTier, tierColor(s.ThermalTier))
 
 	// Cluster column headers
@@ -364,8 +364,8 @@ func (r *Renderer) drawThermalAndCores(img *image.RGBA, y int, s metrics.Snapsho
 	th := 824
 	fb.FillRoundRect(img, x, y, w, th, 24, colCard)
 	fb.StrokeRoundRect(img, x, y, w, th, 24, 2, colBorder)
-	fb.DrawText(img, r.fonts.Face("bold", 28), x+34, y+48, "FULL DEVICE THERMALS", colCyan)
-	fb.DrawTextRight(img, r.fonts.Face("bold", 28), x+w-34, y+48, fmt.Sprintf("PEAK %.1f°C", s.CPUMaxC), tempColor(s.CPUMaxC, 65, 85))
+	fb.DrawText(img, r.fonts.Face("cjk-bold", 28), x+34, y+48, "全机传感器温度", colCyan)
+	fb.DrawTextRight(img, r.fonts.Face("cjk-bold", 28), x+w-34, y+48, fmt.Sprintf("峰值 %.1f°C", s.CPUMaxC), tempColor(s.CPUMaxC, 65, 85))
 
 	// Primary 8 sensors as 4x2 bar matrix
 	primaryCount := 8
@@ -383,13 +383,13 @@ func (r *Renderer) drawThermalAndCores(img *image.RGBA, y int, s metrics.Snapsho
 		if tz.Key == "qcom-battery" {
 			barPct = tz.TempC * 2.0
 		}
-		r.drawCompactBar(img, cx, ry, colW, tz.Label, fmt.Sprintf("%.1f°C", tz.TempC), barPct, tempColor(tz.TempC, tz.WarnC, tz.CritC))
+		r.drawCompactBarZH(img, cx, ry, colW, thermalLabelZH(tz.Key, tz.Label), fmt.Sprintf("%.1f°C", tz.TempC), barPct, tempColor(tz.TempC, tz.WarnC, tz.CritC))
 	}
 
 	// Secondary SoC subsystem sensors grid
 	subY := y + 480
 	fb.FillRect(img, x+34, subY, w-68, 2, colBorder)
-	fb.DrawText(img, r.fonts.Face("bold", 22), x+34, subY+34, "SOC & SUBSYSTEM SENSORS", colDim)
+	fb.DrawText(img, r.fonts.Face("cjk-bold", 22), x+34, subY+34, "SoC 与芯片子系统温度", colDim)
 
 	if len(s.Thermals) > primaryCount {
 		subs := s.Thermals[primaryCount:]
@@ -404,7 +404,7 @@ func (r *Renderer) drawThermalAndCores(img *image.RGBA, y int, s metrics.Snapsho
 			py := subY + 52 + (i/2)*70
 			fb.FillRoundRect(img, cx, py, colW, 56, 12, color.RGBA{18, 27, 44, 255})
 			fb.StrokeRoundRect(img, cx, py, colW, 56, 12, 1, colBorder)
-			fb.DrawText(img, r.fonts.Face("mono", 22), cx+18, py+36, truncate(tz.Label, 18), colWhite)
+			fb.DrawText(img, r.fonts.Face("cjk", 22), cx+18, py+36, truncate(thermalLabelZH(tz.Key, tz.Label), 14), colWhite)
 			fb.DrawTextRight(img, r.fonts.Face("bold", 24), cx+colW-18, py+36, fmt.Sprintf("%.1f°C", tz.TempC), tempColor(tz.TempC, tz.WarnC, tz.CritC))
 		}
 	}
@@ -548,8 +548,8 @@ func (r *Renderer) drawActions(img *image.RGBA, y int, st State) {
 	ah := 1480
 	fb.FillRoundRect(img, x, y, w, ah, 24, colCard)
 	fb.StrokeRoundRect(img, x, y, w, ah, 24, 2, colBorder)
-	fb.DrawText(img, r.fonts.Face("bold", 34), x+34, y+60, "QUICK ACTIONS (PHYSICAL KEYS)", colCyan)
-	fb.DrawText(img, r.fonts.Face("mono", 24), x+34, y+104, "Use VOL+ / VOL- to select, press POWER to execute.", colDim)
+	fb.DrawText(img, r.fonts.Face("cjk-bold", 34), x+34, y+60, "物理按键快捷菜单", colCyan)
+	fb.DrawText(img, r.fonts.Face("cjk", 24), x+34, y+104, "按 音量+/- 移动，按 电源键 执行选定操作。", colDim)
 
 	iy := y + 148
 	for i, act := range Actions {
@@ -573,14 +573,14 @@ func (r *Renderer) drawActions(img *image.RGBA, y int, st State) {
 		if selected {
 			prefix = ">  "
 		}
-		fb.DrawText(img, r.fonts.Face("bold", 32), x+64, iy+68, prefix+act.Label, txt)
+		fb.DrawText(img, r.fonts.Face("cjk-bold", 32), x+64, iy+68, prefix+actionLabelZH(act.Code, act.Label), txt)
 		iy += 134
 	}
 
 	if time.Now().Before(st.RebootConfirm) {
 		fb.FillRoundRect(img, x+34, y+1270, w-68, 130, 18, color.RGBA{90, 16, 26, 255})
 		fb.StrokeRoundRect(img, x+34, y+1270, w-68, 130, 18, 3, colRed)
-		fb.DrawTextCenter(img, r.fonts.Face("bold", 34), x+w/2, y+1348, "!! PRESS POWER AGAIN TO CONFIRM REBOOT !!", colWhite)
+		fb.DrawTextCenter(img, r.fonts.Face("cjk-bold", 34), x+w/2, y+1348, "!! 请再次按下电源键确认重启 !!", colWhite)
 	}
 }
 

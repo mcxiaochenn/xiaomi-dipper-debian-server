@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Mi 8 Mainline Server · Live Console</title>
+<title>小米 8 主线服务器 · 实时控制台</title>
 <style>
   :root {
     --bg: #04070f;
@@ -224,7 +224,7 @@
   <div class="grid">
     <div class="card c8">
       <div class="card-hd">
-        <h2>Compute &amp; Thermal (60s Live)</h2>
+        <h2>算力与温度 (60s 实时)</h2>
         <span class="badge" id="tier">T0 BOOST</span>
       </div>
       <div class="kpi-row">
@@ -240,25 +240,25 @@
 
     <div class="card c4">
       <div class="card-hd">
-        <h2>Network &amp; Power</h2>
-        <span class="badge" id="chgBadge">inhibit</span>
+        <h2>网络与电源</h2>
+        <span class="badge" id="chgBadge">停充保护</span>
       </div>
       <div class="kv"><span>Wi-Fi</span><span id="wifi" style="color:var(--grn)">-</span></div>
-      <div class="kv" id="ethRow" style="display:none"><span id="ethLbl">LAN</span><span id="eth" style="color:var(--cyn)">-</span></div>
-      <div class="kv"><span>Rate</span><span id="rate" style="color:var(--cyn)">-</span></div>
-      <div class="kv"><span>Total</span><span id="tot">-</span></div>
+      <div class="kv" id="ethRow" style="display:none"><span id="ethLbl">有线内网</span><span id="eth" style="color:var(--cyn)">-</span></div>
+      <div class="kv"><span>实时速率</span><span id="rate" style="color:var(--cyn)">-</span></div>
+      <div class="kv"><span>累计流量</span><span id="tot">-</span></div>
       <div class="kv"><span>Tailscale</span><span id="ts">-</span></div>
-      <div class="kv"><span>Power</span><span id="pwr" style="font-weight:700">-</span></div>
-      <div class="kv"><span>Silicon</span><span id="silicon">-</span></div>
-      <div class="kv"><span>Errors</span><span id="errs">-</span></div>
+      <div class="kv"><span>电池功率</span><span id="pwr" style="font-weight:700">-</span></div>
+      <div class="kv"><span>芯片温度</span><span id="silicon">-</span></div>
+      <div class="kv"><span>稳定状态</span><span id="errs">-</span></div>
     </div>
   </div>
 
   <div class="grid">
     <div class="card c12">
       <div class="card-hd">
-        <h2>Per-Core CPU Load, Freq &amp; Temp (SDM845 4+4)</h2>
-        <span class="badge" id="coreCaps">Silver · Gold</span>
+        <h2>8 核 CPU 实时频率、负载与温度 (SDM845 4+4)</h2>
+        <span class="badge" id="coreCaps">小核 · 大核</span>
       </div>
       <div class="cores-grid" id="coresGrid"></div>
     </div>
@@ -267,8 +267,8 @@
   <div class="grid">
     <div class="card c12">
       <div class="card-hd">
-        <h2>Full Device Thermals (All Sensors)</h2>
-        <span class="badge" id="thermPeak">Peak --℃</span>
+        <h2>全机传感器温度</h2>
+        <span class="badge" id="thermPeak">峰值 --℃</span>
       </div>
       <div class="therm-grid" id="thermGrid"></div>
     </div>
@@ -276,7 +276,7 @@
 
   <div class="grid">
     <div class="card c12">
-      <div class="card-hd"><h2>Memory, 8GB ZRAM, Storage &amp; Battery</h2><span class="badge" id="sshCmd">ssh -</span></div>
+      <div class="card-hd"><h2>内存、8GB ZRAM、存储与电池</h2><span class="badge" id="sshCmd">ssh -</span></div>
       <div class="gauges">
         <div class="gauge">
           <svg viewBox="0 0 100 100"><circle class="g-bg" cx="50" cy="50" r="40"/><circle id="gRam" class="g-fg" cx="50" cy="50" r="40" stroke="var(--cyn)" stroke-dasharray="251.2" stroke-dashoffset="251.2"/></svg>
@@ -308,46 +308,46 @@
 
   <div class="grid">
     <div class="card c6">
-      <div class="card-hd"><h2>Remote AMOLED Screen Control</h2><span class="badge" id="scrPageBadge">PAGE 1/5</span></div>
+      <div class="card-hd"><h2>手机 AMOLED 屏幕远程控制</h2><span class="badge" id="scrPageBadge">第 1/5 页</span></div>
       <div class="scr-status">
-        <span class="scr-chip off" id="scrPowerChip"><span class="scr-dot"></span><span id="scrPowerTxt">SCREEN --</span></span>
-        <span class="scr-chip" id="scrModeChip">AUTO 30s</span>
-        <span class="scr-chip bright" id="scrBrightChip">BL: --</span>
-        <span class="scr-chip" id="scrOrientChip">PORTRAIT</span>
+        <span class="scr-chip off" id="scrPowerChip"><span class="scr-dot"></span><span id="scrPowerTxt">状态 --</span></span>
+        <span class="scr-chip" id="scrModeChip">30秒自动息屏</span>
+        <span class="scr-chip bright" id="scrBrightChip">亮度: --</span>
+        <span class="scr-chip" id="scrOrientChip">竖屏</span>
       </div>
       <div class="btns">
-        <button id="btnWake" class="primary" onclick="ctrl('wake')">Wake Screen</button>
-        <button id="btnBlank" onclick="ctrl('blank')">Screen Off</button>
-        <button id="btnRotate" onclick="ctrl('rotate')">Rotate Screen</button>
-        <button id="btnPage0" onclick="ctrl('page',0)">P1 · Main</button>
-        <button id="btnPage1" onclick="ctrl('page',1)">P2 · Thermals</button>
-        <button id="btnPage2" onclick="ctrl('page',2)">P3 · Docker</button>
-        <button id="btnPage3" onclick="ctrl('page',3)">P4 · Health/QR</button>
-        <button id="btnPage4" onclick="ctrl('page',4)">P5 · Menu</button>
-        <button id="btnAlways" onclick="ctrl('always_on')">Always-ON</button>
-        <button id="btnBright" onclick="ctrl('brightness')">Brightness</button>
+        <button id="btnWake" class="primary" onclick="ctrl('wake')">唤醒屏幕</button>
+        <button id="btnBlank" onclick="ctrl('blank')">关闭屏幕</button>
+        <button id="btnRotate" onclick="ctrl('rotate')">旋转屏幕</button>
+        <button id="btnPage0" onclick="ctrl('page',0)">P1 · 总览</button>
+        <button id="btnPage1" onclick="ctrl('page',1)">P2 · 温度/核心</button>
+        <button id="btnPage2" onclick="ctrl('page',2)">P3 · 容器/进程</button>
+        <button id="btnPage3" onclick="ctrl('page',3)">P4 · 健康/扫码</button>
+        <button id="btnPage4" onclick="ctrl('page',4)">P5 · 快捷菜单</button>
+        <button id="btnAlways" onclick="ctrl('always_on')">常亮切换</button>
+        <button id="btnBright" onclick="ctrl('brightness')">调节亮度</button>
       </div>
     </div>
 
     <div class="card c6">
-      <div class="card-hd"><h2>Push Notification to Mi 8 Screen</h2><span class="badge">POST /api/notify</span></div>
-      <input id="ntitle" placeholder="Notification Title" value="Agent Task Complete">
-      <input id="nbody" placeholder="Message body..." value="Mi 8 1080p AMOLED Webhook Notification Ready!">
+      <div class="card-hd"><h2>推送弹窗到小米 8 屏幕</h2><span class="badge">POST /api/notify</span></div>
+      <input id="ntitle" placeholder="通知标题" value="任务已完成">
+      <input id="nbody" placeholder="通知正文..." value="小米 8 桌面控制台 Webhook 弹窗测试成功！">
       <div style="display:flex;gap:8px">
-        <select id="nlevel" style="width:38%;margin-bottom:0"><option value="info">Info (Cyan)</option><option value="warn">Warn (Amber)</option><option value="alert">Alert (Red)</option></select>
-        <button class="primary" style="flex:1" onclick="sendNotify()">Send to Phone Screen</button>
+        <select id="nlevel" style="width:38%;margin-bottom:0"><option value="info">信息 (青色)</option><option value="warn">警告 (琥珀)</option><option value="alert">告警 (红色)</option></select>
+        <button class="primary" style="flex:1" onclick="sendNotify()">推送到手机屏幕</button>
       </div>
     </div>
   </div>
 
   <div class="grid">
     <div class="card c6">
-      <div class="card-hd"><h2>Docker Containers</h2><span class="badge" id="dkrCnt">0 / 0</span></div>
-      <table><thead><tr><th>Container</th><th>Image</th><th>Status</th></tr></thead><tbody id="docker"></tbody></table>
+      <div class="card-hd"><h2>Docker 容器</h2><span class="badge" id="dkrCnt">0 / 0</span></div>
+      <table><thead><tr><th>容器名</th><th>镜像</th><th>状态</th></tr></thead><tbody id="docker"></tbody></table>
     </div>
     <div class="card c6">
-      <div class="card-hd"><h2>Top Processes (Native /proc)</h2><span class="badge">1Hz</span></div>
-      <table><thead><tr><th>PID</th><th>CPU%</th><th>MEM%</th><th>Command</th></tr></thead><tbody id="procs"></tbody></table>
+      <div class="card-hd"><h2>高负载进程 (原生 /proc)</h2><span class="badge">1Hz</span></div>
+      <table><thead><tr><th>PID</th><th>CPU%</th><th>MEM%</th><th>进程名</th></tr></thead><tbody id="procs"></tbody></table>
     </div>
   </div>
 </div>
@@ -472,19 +472,20 @@ async function refresh() {
     if (s.screen) {
       const sc = s.screen;
       const totP = sc.total_pages || 5;
-      document.getElementById('scrPageBadge').textContent = `PAGE ${sc.page + 1}/${totP}`;
+      document.getElementById('scrPageBadge').textContent = `第 ${sc.page + 1}/${totP} 页`;
       const pChip = document.getElementById('scrPowerChip');
       pChip.className = 'scr-chip ' + (sc.screen_on ? 'on' : 'off');
-      document.getElementById('scrPowerTxt').textContent = sc.screen_on ? 'SCREEN ON' : 'SCREEN OFF';
+      document.getElementById('scrPowerTxt').textContent = sc.screen_on ? '亮屏中' : '已息屏';
       const mChip = document.getElementById('scrModeChip');
       mChip.className = 'scr-chip ' + (sc.always_on ? 'always' : '');
-      mChip.textContent = sc.always_on ? 'ALWAYS-ON' : 'AUTO 30s';
-      document.getElementById('scrBrightChip').textContent = `BL: ${sc.brightness_tag||'-'} (${sc.brightness_val||0})`;
+      mChip.textContent = sc.always_on ? '常亮模式' : '30秒自动息屏';
+      const blMap = { LOW: '低', MID: '中', HIGH: '高' };
+      document.getElementById('scrBrightChip').textContent = `亮度: ${blMap[sc.brightness_tag]||sc.brightness_tag||'-'} (${sc.brightness_val||0})`;
       const oChip = document.getElementById('scrOrientChip');
-      const oMap = { portrait: 'PORTRAIT', landscape: 'LANDSCAPE (KEYS TOP)', landscape_flip: 'LANDSCAPE (FLIP)' };
+      const oMap = { portrait: '竖屏', landscape: '横屏 (按键朝上)', landscape_flip: '横屏 (反转)' };
       const isLand = sc.orientation === 'landscape' || sc.orientation === 'landscape_flip';
       oChip.className = 'scr-chip ' + (isLand ? 'bright' : '');
-      oChip.textContent = oMap[sc.orientation] || 'PORTRAIT';
+      oChip.textContent = oMap[sc.orientation] || '竖屏';
       document.getElementById('btnRotate').className = isLand ? 'active' : '';
       document.getElementById('btnWake').className = sc.screen_on ? 'active-grn' : 'primary';
       document.getElementById('btnBlank').className = sc.screen_on ? '' : 'active';

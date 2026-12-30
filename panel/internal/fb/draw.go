@@ -1,6 +1,7 @@
 package fb
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
@@ -24,7 +25,24 @@ type FontBank struct {
 	bold    *opentype.Font
 	mono    *opentype.Font
 	cjk     *opentype.Font
+	cjkBold *opentype.Font
 	faces   map[string]font.Face
+}
+
+func loadFirstFont(paths []string) *opentype.Font {
+	for _, p := range paths {
+		if data, err := os.ReadFile(p); err == nil {
+			if f, err := opentype.Parse(data); err == nil {
+				return f
+			}
+			if col, err := opentype.ParseCollection(data); err == nil && col.NumFonts() > 0 {
+				if f, err := col.Font(0); err == nil {
+					return f
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func NewFontBank() *FontBank {
@@ -33,33 +51,29 @@ func NewFontBank() *FontBank {
 	fb.bold, _ = opentype.Parse(gobold.TTF)
 	fb.mono, _ = opentype.Parse(gomono.TTF)
 
-	// Optional CJK system font fallback for Chinese notifications
-	cjkCandidates := []string{
+	// Optional CJK system font fallback for Chinese UI & notifications
+	fb.cjk = loadFirstFont([]string{
 		"/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
 		"/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
 		"/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
-	}
-	for _, p := range cjkCandidates {
-		if data, err := os.ReadFile(p); err == nil {
-			if f, err := opentype.Parse(data); err == nil {
-				fb.cjk = f
-				break
-			}
-			if col, err := opentype.ParseCollection(data); err == nil && col.NumFonts() > 0 {
-				if f, err := col.Font(0); err == nil {
-					fb.cjk = f
-					break
-				}
-			}
-		}
-	}
+	})
+	fb.cjkBold = loadFirstFont([]string{
+		"/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+		"/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+		"/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+	})
 	return fb
+}
+
+// HasCJK reports whether a system CJK font was loaded.
+func (b *FontBank) HasCJK() bool {
+	return b.cjk != nil || b.cjkBold != nil
 }
 
 func (b *FontBank) Face(style string, size float64) font.Face {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	key := style + ":" + string(rune(int(size)))
+	key := fmt.Sprintf("%s:%.0f", style, size)
 	if f, ok := b.faces[key]; ok {
 		return f
 	}
@@ -74,6 +88,14 @@ func (b *FontBank) Face(style string, size float64) font.Face {
 			otf = b.cjk
 		} else {
 			otf = b.regular
+		}
+	case "cjk-bold":
+		if b.cjkBold != nil {
+			otf = b.cjkBold
+		} else if b.cjk != nil {
+			otf = b.cjk
+		} else {
+			otf = b.bold
 		}
 	default:
 		otf = b.regular
