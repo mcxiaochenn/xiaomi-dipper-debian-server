@@ -21,7 +21,7 @@
 
 ## 方式一：AI-Agent-Native（推荐，30 秒上手）
 
-如果你在使用 **Antigravity / Claude Code / Codex / Cursor** 等带终端能力的 AI Agent，只需克隆本仓库，将下方提示词填入你的信息发给 Agent 即可：
+如果你在使用 **Antigravity / Codex / Cursor / OpenCode** 等带终端能力的 AI Agent，只需克隆本仓库，将下方提示词填入你的信息发给 Agent 即可：
 
 ```text
 请先完整阅读仓库里的 AGENTS.md 和 AGENT_RUNBOOK.md，然后严格遵守其中的安全红线（先锁定小米 8 序列号与 product==dipper、绝不破坏底层分区、高危写入前暂停让我确认），帮我把这台小米 8 刷入并调校为纯主线 Debian 13 轻量级 7×24 服务器：
@@ -87,6 +87,6 @@
 - **上游项目**：感谢 [Mobian (`linux-6.12-sdm845`)](https://mobian-project.org/) 与 [taygoth/dipper-mainline-port](https://github.com/taygoth/dipper-mainline-port) 提供的 SDM845 / 小米 8 主线基础支持。
 - **作者**：ChenDusk (`mcxiaochen`) · 个人博客：[https://blog.mcxiaochen.top](https://blog.mcxiaochen.top)
 - **开源协议**：
-  - 自研脚本、配置与文档：[`MIT License`](./LICENSE)
+  - 自研脚本、配置与文档：[`MITNC-1.0 (MIT + No Claude)`](./LICENSE)
   - 内核补丁（`patches/kernel/`）及 Release 预编译内核/模块：[`GPL-2.0-only`](./LICENSE-GPL-2.0)
   - **合规声明**：本仓库不包含任何高通/小米闭源固件（`.mbn`/`.bin`），请通过 `droid-juicer` 从您自己的设备合法提取。

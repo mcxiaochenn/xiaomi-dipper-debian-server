@@ -1,6 +1,6 @@
 # AGENTS.md — AI Coding Agent Entrypoint
 
-This repository is **AI-Agent-Native**. If you are an AI Coding Agent (Antigravity, Claude Code, Codex, Cursor, etc.) asked by a user to flash, configure, or troubleshoot a **Xiaomi Mi 8 (`dipper`, SDM845)** into a 24/7 mainline Debian Linux server:
+This repository is **AI-Agent-Native**. If you are an AI Coding Agent (Antigravity, Codex, Cursor, OpenCode, etc. — excluding any Excluded Party under `LICENSE`) asked by a user to flash, configure, or troubleshoot a **Xiaomi Mi 8 (`dipper`, SDM845)** into a 24/7 mainline Debian Linux server:
 
 1. **Read [`AGENT_RUNBOOK.md`](./AGENT_RUNBOOK.md) in full before executing any command.**
 2. **Never violate the Absolute Safety Red Lines**:

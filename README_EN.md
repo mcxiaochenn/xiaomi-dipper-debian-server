@@ -21,7 +21,7 @@ Built with an **AI-Agent-Native** workflow: alongside battle-tested kernel patch
 
 ## Option 1: AI-Agent-Native Workflow (Recommended)
 
-Clone this repo and send the following prompt to any terminal-capable AI Coding Agent (**Antigravity, Claude Code, Codex, Cursor**, etc.):
+Clone this repo and send the following prompt to any terminal-capable AI Coding Agent (**Antigravity, Codex, Cursor, OpenCode**, etc.):
 
 ```text
 Read AGENTS.md and AGENT_RUNBOOK.md in full first. Strictly follow all safety red lines (lock Mi 8 serial + verify product==dipper, never touch protected partitions, pause for my confirmation before any flash/write). Please convert my Xiaomi Mi 8 into a 24/7 mainline Debian 13 lightweight server:
@@ -76,6 +76,6 @@ Finish by running scripts/health-check.sh and reporting the verification summary
 - **Upstream**: Built upon [Mobian (`linux-6.12-sdm845`)](https://mobian-project.org/) and [taygoth/dipper-mainline-port](https://github.com/taygoth/dipper-mainline-port).
 - **Author**: ChenDusk (`mcxiaochen`) · Blog: [https://blog.mcxiaochen.top](https://blog.mcxiaochen.top)
 - **License**:
-  - Scripts, configs, and docs: [`MIT License`](./LICENSE)
+  - Scripts, configs, and docs: [`MITNC-1.0 (MIT + No Claude)`](./LICENSE)
   - Kernel patches (`patches/kernel/`) and prebuilt kernel/module releases: [`GPL-2.0-only`](./LICENSE-GPL-2.0)
   - **Firmware Notice**: No proprietary Qualcomm/Xiaomi firmware blobs (`.mbn`/`.bin`) are distributed in this repository. Extract them legally from your own device via `droid-juicer`.
