@@ -47,7 +47,13 @@ echo "[1/7] Installing APT, sysctl, udev, and droid-juicer configs..."
 install -D -m 644 "$REPO_ROOT/config/apt/99mi8-apt.conf" /etc/apt/apt.conf.d/99mi8-apt.conf
 install -D -m 644 "$REPO_ROOT/config/sysctl/99-mi8-server.conf" /etc/sysctl.d/99-mi8-server.conf
 install -D -m 644 "$REPO_ROOT/config/udev/99-dipper-typec-sink.rules" /etc/udev/rules.d/99-dipper-typec-sink.rules
+install -D -m 644 "$REPO_ROOT/config/udev/99-dipper-ufs-stabilize.rules" /etc/udev/rules.d/99-dipper-ufs-stabilize.rules
 install -D -m 644 "$REPO_ROOT/config/droid-juicer/config.toml" /etc/droid-juicer/config.toml
+
+# Prevent apt upgrade from rebuilding unused stock initrd or hanging on initramfs-tools
+if [ -f /etc/initramfs-tools/update-initramfs.conf ]; then
+  sed -i 's/^update_initramfs=.*/update_initramfs=no/' /etc/initramfs-tools/update-initramfs.conf
+fi
 install -D -m 644 "$REPO_ROOT/config/droid-juicer/xiaomi,dipper.toml" /usr/share/droid-juicer/configs/xiaomi,dipper.toml
 install -D -m 644 "$REPO_ROOT/config/droid-juicer/xiaomi,dipper.toml" /usr/share/droid-juicer/devices/xiaomi,dipper.toml
 

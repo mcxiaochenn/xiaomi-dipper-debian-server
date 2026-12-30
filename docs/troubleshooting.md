@@ -45,3 +45,11 @@ Real-world issues encountered while turning Xiaomi Mi 8 (`dipper`, SDM845) into 
 ### 10. Ext4 Corruption After Unclean Hard Reboot
 - **Symptoms**: Broken `.nmconnection`, malformed `/etc/apt/sources.list.d/*` files containing fragments of other files.
 - **Fix**: Boot persistent TWRP (Power + Vol Up), run `adb -s <SERIAL> shell e2fsck -fy /dev/block/bootdevice/by-name/userdata`, remove corrupted files, and recreate them cleanly.
+
+### 11. `apt upgrade` Hangs at `update-initramfs` / New SSH Stalls at `KEXINIT`
+- **Symptoms**: Running a large `apt-get upgrade` upgrades `udev`, `libssl3t64`, `console-setup`, and `initramfs-tools`, then hangs at `update-initramfs: Generating /boot/initrd.img-6.12-sdm845`; TTY font shrinks (`setupcon`), and new SSH connections stall after `SSH2_MSG_KEXINIT sent` (old `sshd` vs newly upgraded `libssl3t64`).
+- **Root Cause**: `udev` upgrade triggers `udevadm trigger` (which can reset UFS `power/control` if not locked by udev rules), and `initramfs-tools` tries to regenerate an unused stock initrd.
+- **Fix**:
+  1. Install `config/udev/99-dipper-ufs-stabilize.rules` so UFS stays locked at `power/control=on` & `rpm_lvl=0` even across `udev` upgrades.
+  2. Set `update_initramfs=no` in `/etc/initramfs-tools/update-initramfs.conf` (custom kernel lives in the Android `boot` partition, not `/boot/initrd.img-*`).
+  3. If already stuck, reboot (verify `boot` SHA256 & `e2fsck -fn` in TWRP if desired), then run `sudo dpkg --configure -a`.
