@@ -1,10 +1,12 @@
 package metrics
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +15,35 @@ import (
 )
 
 const HistoryLen = 60
+
+type CoreStat struct {
+	ID       int     `json:"id"`
+	Cluster  string  `json:"cluster"`    // "S" (0-3) or "G" (4-7)
+	UsagePct float64 `json:"usage_pct"`
+	CurMHz   int     `json:"cur_mhz"`
+	MaxMHz   int     `json:"max_mhz"`
+	HwMaxMHz int     `json:"hw_max_mhz"`
+	TempC    float64 `json:"temp_c"`
+}
+
+type ThermalZone struct {
+	Key      string  `json:"key"`
+	Label    string  `json:"label"`
+	Category string  `json:"category"` // "cpu" | "gpu" | "power" | "soc"
+	TempC    float64 `json:"temp_c"`
+	WarnC    float64 `json:"warn_c"`
+	CritC    float64 `json:"crit_c"`
+}
+
+type ScreenState struct {
+	ScreenOn      bool   `json:"screen_on"`
+	AlwaysOn      bool   `json:"always_on"`
+	Page          int    `json:"page"`
+	TotalPages    int    `json:"total_pages"`
+	BrightnessTag string `json:"brightness_tag"`
+	BrightnessVal int    `json:"brightness_val"`
+	Orientation   string `json:"orientation"` // "portrait" | "landscape" | "landscape_flip"
+}
 
 type Snapshot struct {
 	Timestamp time.Time `json:"timestamp"`
@@ -30,11 +61,13 @@ type Snapshot struct {
 	GPUC      float64 `json:"gpu_c"`
 	PMICC     float64 `json:"pmic_c"`
 
-	SilverCurMHz int    `json:"silver_cur_mhz"`
-	SilverCapMHz int    `json:"silver_cap_mhz"`
-	GoldCurMHz   int    `json:"gold_cur_mhz"`
-	GoldCapMHz   int    `json:"gold_cap_mhz"`
-	ThermalTier  string `json:"thermal_tier"`
+	SilverCurMHz int           `json:"silver_cur_mhz"`
+	SilverCapMHz int           `json:"silver_cap_mhz"`
+	GoldCurMHz   int           `json:"gold_cur_mhz"`
+	GoldCapMHz   int           `json:"gold_cap_mhz"`
+	ThermalTier  string        `json:"thermal_tier"`
+	Cores        []CoreStat    `json:"cores"`
+	Thermals     []ThermalZone `json:"thermals"`
 
 	MemUsedMB  int     `json:"mem_used_mb"`
 	MemTotalMB int     `json:"mem_total_mb"`
@@ -52,6 +85,8 @@ type Snapshot struct {
 	WifiFreq string  `json:"wifi_freq"`
 	WifiRSSI string  `json:"wifi_rssi"`
 	WifiRate string  `json:"wifi_rate"`
+	EthIface string  `json:"eth_iface"`
+	EthIP    string  `json:"eth_ip"`
 	USBIP    string  `json:"usb_ip"`
 	TSIP     string  `json:"tailscale_ip"`
 	NetRxBps float64 `json:"net_rx_bps"`
@@ -68,10 +103,14 @@ type Snapshot struct {
 	ChgMode    string  `json:"chg_mode"`
 	TypeCRole  string  `json:"typec_role"`
 
-	UFSControl string `json:"ufs_control"`
-	UFSRpmLvl  string `json:"ufs_rpm_lvl"`
-	UFSErrCnt  int    `json:"ufs_err_cnt"`
-	WifiCrash  int    `json:"wifi_crash"`
+	UFSControl       string `json:"ufs_control"`
+	UFSRpmLvl        string `json:"ufs_rpm_lvl"`
+	UFSErrCnt        int    `json:"ufs_err_cnt"`
+	WifiCrash        int    `json:"wifi_crash"`
+	CPUIdleState1Off int    `json:"cpuidle_state1_off"`
+	CPUIdleCoreTotal int    `json:"cpuidle_core_total"`
+
+	Screen ScreenState `json:"screen"`
 
 	Health      map[string]bool   `json:"health"`
 	DockerOK    bool              `json:"docker_ok"`
@@ -85,41 +124,51 @@ type Snapshot struct {
 }
 
 type Collector struct {
-	mu          sync.RWMutex
-	snap        Snapshot
-	prevIdle    uint64
-	prevTotal   uint64
-	prevNetTime time.Time
-	prevRx      uint64
-	prevTx      uint64
-	procs       *procTracker
-	cpuHist     []float64
-	tempHist    []float64
-	lastDocker  time.Time
+	mu           sync.RWMutex
+	snap         Snapshot
+	prevIdle     uint64
+	prevTotal    uint64
+	prevCoreStat map[int][2]uint64
+	prevNetTime  time.Time
+	prevRx       uint64
+	prevTx       uint64
+	procs        *procTracker
+	cpuHist      []float64
+	tempHist     []float64
+	lastDocker   time.Time
 	lastVerySlow time.Time
-	sshUser     string
-	kernel      string
-	debianVer   string
+	sshUser      string
+	kernel       string
+	debianVer    string
 }
 
 func NewCollector() *Collector {
 	c := &Collector{
-		procs:     newProcTracker(),
-		cpuHist:   make([]float64, 0, HistoryLen),
-		tempHist:  make([]float64, 0, HistoryLen),
-		sshUser:   detectSSHUser(),
-		kernel:    detectKernel(),
-		debianVer: readTrim("/etc/debian_version", "13"),
+		procs:        newProcTracker(),
+		prevCoreStat: make(map[int][2]uint64, 8),
+		cpuHist:      make([]float64, 0, HistoryLen),
+		tempHist:     make([]float64, 0, HistoryLen),
+		sshUser:      detectSSHUser(),
+		kernel:       detectKernel(),
+		debianVer:    readTrim("/etc/debian_version", "13"),
 	}
 	c.snap.Health = make(map[string]bool)
 	c.Sample()
 	return c
 }
 
+func (c *Collector) SetScreenState(st ScreenState) {
+	c.mu.Lock()
+	c.snap.Screen = st
+	c.mu.Unlock()
+}
+
 func (c *Collector) Snapshot() Snapshot {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 	cp := c.snap
+	cp.Cores = append([]CoreStat(nil), c.snap.Cores...)
+	cp.Thermals = append([]ThermalZone(nil), c.snap.Thermals...)
 	cp.CPUHistory = append([]float64(nil), c.snap.CPUHistory...)
 	cp.TempHistory = append([]float64(nil), c.snap.TempHistory...)
 	cp.Containers = append([]DockerContainer(nil), c.snap.Containers...)
@@ -151,17 +200,11 @@ func (c *Collector) Sample() {
 		s.LoadAvg = ld[0] + " " + ld[1] + " " + ld[2]
 	}
 
-	totalJiffies, idleJiffies := readCPUStat()
+	totalJiffies, idleJiffies, coreStats := readCPUStats()
 	if c.prevTotal > 0 && totalJiffies > c.prevTotal {
 		dt := float64(totalJiffies - c.prevTotal)
 		di := float64(idleJiffies - c.prevIdle)
-		s.CPUPct = (dt - di) * 100.0 / dt
-		if s.CPUPct < 0 {
-			s.CPUPct = 0
-		}
-		if s.CPUPct > 100 {
-			s.CPUPct = 100
-		}
+		s.CPUPct = clampPct((dt - di) * 100.0 / dt)
 	}
 	c.prevTotal = totalJiffies
 	c.prevIdle = idleJiffies
@@ -195,7 +238,9 @@ func (c *Collector) Sample() {
 		s.DiskPct = (tot - free) * 100.0 / tot
 	}
 
-	s.CPUMaxC, s.Cluster0C, s.Cluster1C, s.GPUC, s.PMICC = readThermals()
+	var coreTemps map[int]float64
+	s.CPUMaxC, s.Cluster0C, s.Cluster1C, s.GPUC, s.PMICC, coreTemps, s.Thermals = readThermals()
+	s.Cores = c.buildCoreStats(coreStats, coreTemps)
 	s.SilverCurMHz = readInt("/sys/devices/system/cpu/cpufreq/policy0/scaling_cur_freq") / 1000
 	s.SilverCapMHz = readInt("/sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq") / 1000
 	s.GoldCurMHz = readInt("/sys/devices/system/cpu/cpufreq/policy4/scaling_cur_freq") / 1000
@@ -224,8 +269,10 @@ func (c *Collector) Sample() {
 
 	s.UFSControl = readTrim("/sys/bus/platform/devices/1d84000.ufshc/power/control", "?")
 	s.UFSRpmLvl = readTrim("/sys/bus/platform/devices/1d84000.ufshc/rpm_lvl", "?")
+	s.CPUIdleState1Off, s.CPUIdleCoreTotal = readCPUIdleState1()
 
 	s.WifiIP = getIfaceIPv4("wlan0")
+	s.EthIface, s.EthIP = detectWiredIface()
 	s.USBIP = getIfaceIPv4("usb0")
 	s.TSIP = getIfaceIPv4("tailscale0")
 	if rssi := readProcWirelessRSSI("wlan0"); rssi != "" {
@@ -295,6 +342,7 @@ func (c *Collector) Sample() {
 	}
 
 	c.mu.Lock()
+	s.Screen = c.snap.Screen
 	c.snap = s
 	c.mu.Unlock()
 }
@@ -428,25 +476,140 @@ func readProcWirelessRSSI(iface string) string {
 	return ""
 }
 
-func readCPUStat() (uint64, uint64) {
+func clampPct(v float64) float64 {
+	if v < 0 {
+		return 0
+	}
+	if v > 100 {
+		return 100
+	}
+	return v
+}
+
+func readCPUStats() (uint64, uint64, map[int][2]uint64) {
 	b, err := os.ReadFile("/proc/stat")
 	if err != nil {
-		return 0, 0
+		return 0, 0, nil
 	}
-	line := strings.SplitN(string(b), "\n", 2)[0]
-	fields := strings.Fields(line)
-	if len(fields) < 8 {
-		return 0, 0
-	}
-	var total, idle uint64
-	for i := 1; i < 8; i++ {
-		v, _ := strconv.ParseUint(fields[i], 10, 64)
-		total += v
-		if i == 4 || i == 5 {
-			idle += v
+	return parseCPUStats(string(b))
+}
+
+func parseCPUStats(content string) (uint64, uint64, map[int][2]uint64) {
+	var totalAll, idleAll uint64
+	cores := make(map[int][2]uint64, 8)
+	for _, line := range strings.Split(content, "\n") {
+		if !strings.HasPrefix(line, "cpu") {
+			if totalAll > 0 {
+				break
+			}
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 8 {
+			continue
+		}
+		var total, idle uint64
+		for i := 1; i < len(fields) && i < 11; i++ {
+			v, _ := strconv.ParseUint(fields[i], 10, 64)
+			total += v
+			if i == 4 || i == 5 {
+				idle += v
+			}
+		}
+		if fields[0] == "cpu" {
+			totalAll, idleAll = total, idle
+		} else if id, err := strconv.Atoi(strings.TrimPrefix(fields[0], "cpu")); err == nil && id >= 0 {
+			cores[id] = [2]uint64{total, idle}
 		}
 	}
-	return total, idle
+	return totalAll, idleAll, cores
+}
+
+func (c *Collector) buildCoreStats(coreStats map[int][2]uint64, coreTemps map[int]float64) []CoreStat {
+	n := len(coreStats)
+	if n == 0 {
+		n = 8
+	}
+	ids := make([]int, 0, n)
+	if len(coreStats) > 0 {
+		for id := range coreStats {
+			ids = append(ids, id)
+		}
+		sort.Ints(ids)
+	} else {
+		for i := 0; i < 8; i++ {
+			ids = append(ids, i)
+		}
+	}
+
+	out := make([]CoreStat, 0, len(ids))
+	for _, id := range ids {
+		cur, hasCur := coreStats[id]
+		var pct float64
+		if hasCur {
+			if prev, ok := c.prevCoreStat[id]; ok && cur[0] > prev[0] {
+				dt := float64(cur[0] - prev[0])
+				di := float64(cur[1] - prev[1])
+				pct = clampPct((dt - di) * 100.0 / dt)
+			}
+			c.prevCoreStat[id] = cur
+		}
+		cluster := "S"
+		if id >= 4 {
+			cluster = "G"
+		}
+		base := fmt.Sprintf("/sys/devices/system/cpu/cpu%d/cpufreq", id)
+		out = append(out, CoreStat{
+			ID:       id,
+			Cluster:  cluster,
+			UsagePct: pct,
+			CurMHz:   readInt(base+"/scaling_cur_freq") / 1000,
+			MaxMHz:   readInt(base+"/scaling_max_freq") / 1000,
+			HwMaxMHz: readInt(base+"/cpuinfo_max_freq") / 1000,
+			TempC:    coreTemps[id],
+		})
+	}
+	return out
+}
+
+func readCPUIdleState1() (disabled, total int) {
+	cpus, _ := filepath.Glob("/sys/devices/system/cpu/cpu[0-9]*")
+	for _, c := range cpus {
+		p := filepath.Join(c, "cpuidle", "state1", "disable")
+		if b, err := os.ReadFile(p); err == nil {
+			total++
+			if strings.TrimSpace(string(b)) == "1" {
+				disabled++
+			}
+		}
+	}
+	return
+}
+
+func detectWiredIface() (string, string) {
+	ifcs, err := net.Interfaces()
+	if err != nil {
+		return "", "down"
+	}
+	for _, ifc := range ifcs {
+		if ifc.Flags&net.FlagUp == 0 {
+			continue
+		}
+		n := ifc.Name
+		if !strings.HasPrefix(n, "enx") && !strings.HasPrefix(n, "eth") && !strings.HasPrefix(n, "enp") {
+			continue
+		}
+		addrs, err := ifc.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			if ipn, ok := a.(*net.IPNet); ok && ipn.IP.To4() != nil {
+				return n, ipn.IP.String()
+			}
+		}
+	}
+	return "", "down"
 }
 
 func readMemInfo() map[string]uint64 {
@@ -469,11 +632,79 @@ func readMemInfo() map[string]uint64 {
 	return m
 }
 
-func readThermals() (cpuMax, c0, c1, gpu, pmic float64) {
+type thermalSpec struct {
+	label    string
+	category string
+	warn     float64
+	crit     float64
+	order    int
+}
+
+var thermalCatalog = map[string]thermalSpec{
+	"cluster0-thermal":   {"Cluster0 Silver", "cpu", 65, 85, 10},
+	"cluster1-thermal":   {"Cluster1 Gold", "cpu", 65, 85, 11},
+	"gpu-top-thermal":    {"GPU Top (Adreno)", "gpu", 60, 80, 20},
+	"gpu-bottom-thermal": {"GPU Bottom", "gpu", 60, 80, 21},
+	"qcom-battery":       {"Battery", "power", 40, 44, 30},
+	"pm8998-thermal":     {"PM8998 PMIC", "power", 55, 75, 31},
+	"mem-thermal":        {"LPDDR4X Mem", "soc", 60, 78, 40},
+	"wlan-thermal":       {"WLAN (ath10k)", "soc", 65, 85, 41},
+	"aoss0-thermal":      {"AOSS 0", "soc", 70, 85, 50},
+	"aoss1-thermal":      {"AOSS 1", "soc", 70, 85, 51},
+	"modem-thermal":      {"Modem", "soc", 65, 80, 52},
+	"q6-modem-thermal":   {"Q6 Modem", "soc", 65, 80, 53},
+	"q6-hvx-thermal":     {"Q6 HVX DSP", "soc", 65, 80, 54},
+	"camera-thermal":     {"Camera ISP", "soc", 65, 80, 55},
+	"video-thermal":      {"Video Codec", "soc", 65, 80, 56},
+}
+
+func classifyThermal(ty string, tempC float64) (ThermalZone, int, bool) {
+	if spec, ok := thermalCatalog[ty]; ok {
+		return ThermalZone{
+			Key:      ty,
+			Label:    spec.label,
+			Category: spec.category,
+			TempC:    tempC,
+			WarnC:    spec.warn,
+			CritC:    spec.crit,
+		}, spec.order, true
+	}
+	// Skip individual cpuN-thermal here since they are already attached to Cores[0..7]
+	if strings.HasPrefix(ty, "cpu") && strings.HasSuffix(ty, "-thermal") {
+		return ThermalZone{}, 0, false
+	}
+	if ty == "" {
+		return ThermalZone{}, 0, false
+	}
+	lbl := strings.TrimSuffix(ty, "-thermal")
+	return ThermalZone{
+		Key:      ty,
+		Label:    lbl,
+		Category: "soc",
+		TempC:    tempC,
+		WarnC:    65,
+		CritC:    85,
+	}, 90, true
+}
+
+func readThermals() (cpuMax, c0, c1, gpu, pmic float64, coreTemps map[int]float64, all []ThermalZone) {
+	coreTemps = make(map[int]float64, 8)
+	type orderedZone struct {
+		z     ThermalZone
+		order int
+	}
+	var list []orderedZone
+
 	zones, _ := filepath.Glob("/sys/class/thermal/thermal_zone*")
 	for _, z := range zones {
 		ty := readTrim(filepath.Join(z, "type"), "")
 		v := float64(readInt(filepath.Join(z, "temp"))) / 1000.0
+		if strings.HasPrefix(ty, "cpu") && strings.HasSuffix(ty, "-thermal") {
+			idStr := strings.TrimSuffix(strings.TrimPrefix(ty, "cpu"), "-thermal")
+			if id, err := strconv.Atoi(idStr); err == nil {
+				coreTemps[id] = v
+			}
+		}
 		if strings.HasPrefix(ty, "cpu") || strings.HasPrefix(ty, "cluster") {
 			if v > cpuMax {
 				cpuMax = v
@@ -489,6 +720,19 @@ func readThermals() (cpuMax, c0, c1, gpu, pmic float64) {
 		case "pm8998-thermal":
 			pmic = v
 		}
+		if tz, ord, ok := classifyThermal(ty, v); ok {
+			list = append(list, orderedZone{z: tz, order: ord})
+		}
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].order != list[j].order {
+			return list[i].order < list[j].order
+		}
+		return list[i].z.Key < list[j].z.Key
+	})
+	all = make([]ThermalZone, len(list))
+	for i, item := range list {
+		all[i] = item.z
 	}
 	return
 }

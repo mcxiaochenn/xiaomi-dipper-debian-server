@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 )
 
 const (
@@ -18,16 +19,24 @@ const (
 	kdSetMode  = 0x4B3A
 	kdText     = 0x00
 	kdGraphics = 0x01
+
+	// Rotation modes for FlushRotated
+	RotPortrait      = 0   // 1080x2248 normal portrait
+	RotLandscapeCCW  = 270 // 2248x1080 landscape, keys on top, Type-C on right, notch on left
+	RotLandscapeCW   = 90  // 2248x1080 landscape flipped, Type-C on left, notch on right
 )
 
 // Screen manages /dev/fb0 output, TTY graphics mode, blanking, and backlight.
 type Screen struct {
-	Width  int
-	Height int
-	Stride int
-	fbFile *os.File
-	ttyFd  int
-	rawBuf []byte
+	Width         int
+	Height        int
+	Stride        int
+	fbFile        *os.File
+	ttyFd         int
+	rawBuf        []byte
+	lastBlankKnown bool
+	lastOn        bool
+	lastBlankAt   time.Time
 }
 
 // Open opens /dev/fb0, reads geometry/stride from sysfs, and switches tty1 to KD_GRAPHICS.
@@ -66,14 +75,21 @@ func Open() (*Screen, error) {
 		_ = tf
 	}
 
-	return &Screen{
+	s := &Screen{
 		Width:  w,
 		Height: h,
 		Stride: stride,
 		fbFile: f,
 		ttyFd:  ttyFd,
 		rawBuf: make([]byte, stride*h),
-	}, nil
+	}
+	// Read initial fb0/blank state so we never issue redundant unblank writes
+	if raw, err := os.ReadFile(fbBlank); err == nil {
+		v := strings.TrimSpace(string(raw))
+		s.lastBlankKnown = true
+		s.lastOn = (v == "0")
+	}
+	return s, nil
 }
 
 // Close restores tty1 to KD_TEXT and closes /dev/fb0.
@@ -89,37 +105,97 @@ func (s *Screen) Close() {
 	}
 }
 
-// Flush converts an RGBA image to BGRX with hardware stride alignment and writes it to /dev/fb0.
+// Flush converts a portrait RGBA image to BGRX with hardware stride alignment and writes it to /dev/fb0.
 func (s *Screen) Flush(img *image.RGBA) error {
-	if s.fbFile == nil {
+	return s.FlushRotated(img, RotPortrait)
+}
+
+// FlushRotated converts an RGBA image to BGRX (optionally rotating 90°/270° for landscape)
+// and writes it to /dev/fb0.
+func (s *Screen) FlushRotated(img *image.RGBA, rot int) error {
+	if s.fbFile == nil || img == nil {
 		return nil
 	}
 	b := img.Bounds()
-	w := b.Dx()
-	if w > s.Width {
-		w = s.Width
-	}
-	h := b.Dy()
-	if h > s.Height {
-		h = s.Height
-	}
-
+	srcW := b.Dx()
+	srcH := b.Dy()
 	src := img.Pix
 	srcStride := img.Stride
 	dst := s.rawBuf
 	dstStride := s.Stride
+	pw, ph := s.Width, s.Height
 
-	for y := 0; y < h; y++ {
-		sRow := y * srcStride
-		dRow := y * dstStride
-		for x := 0; x < w; x++ {
-			si := sRow + x*4
-			di := dRow + x*4
-			// Xiaomi Mi 8 msmdrmfb pixel layout: R(16,8) G(8,8) B(0,8) -> BGRX little-endian
-			dst[di+0] = src[si+2] // B
-			dst[di+1] = src[si+1] // G
-			dst[di+2] = src[si+0] // R
-			dst[di+3] = 0xFF
+	switch rot {
+	case RotLandscapeCCW:
+		// Logical 2248x1080 -> Physical 1080x2248 (keys on top, notch on left, Type-C on right)
+		// px = (pw - 1) - ly, py = lx
+		maxX := srcW
+		if maxX > ph {
+			maxX = ph
+		}
+		maxY := srcH
+		if maxY > pw {
+			maxY = pw
+		}
+		for ly := 0; ly < maxY; ly++ {
+			sRow := ly * srcStride
+			px := (pw - 1) - ly
+			pxOff := px * 4
+			for lx := 0; lx < maxX; lx++ {
+				si := sRow + lx*4
+				di := lx*dstStride + pxOff
+				dst[di+0] = src[si+2]
+				dst[di+1] = src[si+1]
+				dst[di+2] = src[si+0]
+				dst[di+3] = 0xFF
+			}
+		}
+
+	case RotLandscapeCW:
+		// Logical 2248x1080 -> Physical 1080x2248 (Type-C on left, notch on right)
+		// px = ly, py = (ph - 1) - lx
+		maxX := srcW
+		if maxX > ph {
+			maxX = ph
+		}
+		maxY := srcH
+		if maxY > pw {
+			maxY = pw
+		}
+		for ly := 0; ly < maxY; ly++ {
+			sRow := ly * srcStride
+			pxOff := ly * 4
+			for lx := 0; lx < maxX; lx++ {
+				si := sRow + lx*4
+				di := (ph-1-lx)*dstStride + pxOff
+				dst[di+0] = src[si+2]
+				dst[di+1] = src[si+1]
+				dst[di+2] = src[si+0]
+				dst[di+3] = 0xFF
+			}
+		}
+
+	default:
+		w := srcW
+		if w > pw {
+			w = pw
+		}
+		h := srcH
+		if h > ph {
+			h = ph
+		}
+		for y := 0; y < h; y++ {
+			sRow := y * srcStride
+			dRow := y * dstStride
+			for x := 0; x < w; x++ {
+				si := sRow + x*4
+				di := dRow + x*4
+				// Xiaomi Mi 8 msmdrmfb pixel layout: R(16,8) G(8,8) B(0,8) -> BGRX little-endian
+				dst[di+0] = src[si+2] // B
+				dst[di+1] = src[si+1] // G
+				dst[di+2] = src[si+0] // R
+				dst[di+3] = 0xFF
+			}
 		}
 	}
 
@@ -127,14 +203,37 @@ func (s *Screen) Flush(img *image.RGBA) error {
 	return err
 }
 
-// SetBlank blanks (off) or unblanks (on) the AMOLED panel.
+// SetBlank blanks (off) or unblanks (on) the AMOLED panel safely.
+// Deduplicates redundant writes and waits for the msm DSI/DPU command-mode encoder
+// to finish powering on before allowing backlight or framebuffer commits.
 func (s *Screen) SetBlank(on bool, brightness int) {
+	if s.lastBlankKnown && s.lastOn == on {
+		if on {
+			s.SetBrightness(brightness)
+		}
+		return
+	}
+	// Rate-limit rapid blank/unblank toggles to avoid racing Qualcomm msm DPU state machine
+	if !s.lastBlankAt.IsZero() {
+		if wait := 300*time.Millisecond - time.Since(s.lastBlankAt); wait > 0 {
+			time.Sleep(wait)
+		}
+	}
+	if !on {
+		// Dim backlight before blanking
+		_ = os.WriteFile(blPath, []byte("0\n"), 0644)
+	}
 	val := "4\n"
 	if on {
 		val = "0\n"
 	}
 	_ = os.WriteFile(fbBlank, []byte(val), 0644)
+	s.lastBlankKnown = true
+	s.lastOn = on
+	s.lastBlankAt = time.Now()
 	if on {
+		// Give SDM845 msm DPU command-mode encoder time to finish enabling IRQ/CTL path
+		time.Sleep(180 * time.Millisecond)
 		s.SetBrightness(brightness)
 	}
 }

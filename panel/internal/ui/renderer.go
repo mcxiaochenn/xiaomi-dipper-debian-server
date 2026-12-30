@@ -11,6 +11,11 @@ import (
 	"github.com/mcxiaochenn/xiaomi-dipper-debian-server/panel/internal/metrics"
 )
 
+const (
+	TotalPages  = 5
+	PageActions = 4
+)
+
 var (
 	colBG      = color.RGBA{0, 0, 0, 255}
 	colCard    = color.RGBA{12, 18, 30, 255}
@@ -39,6 +44,7 @@ type ActionItem struct {
 
 var Actions = []ActionItem{
 	{"back", "Back to Overview (Page 1)"},
+	{"rotate", "Rotate Screen (Portrait / Landscape)"},
 	{"blank", "Turn Screen Off Now"},
 	{"wifi", "Reconnect Wi-Fi (wlan0)"},
 	{"ssh", "Restart SSH Service"},
@@ -51,6 +57,7 @@ type State struct {
 	Page          int
 	MenuIdx       int
 	AlwaysOn      bool
+	Orientation   string // "portrait" | "landscape" | "landscape_flip"
 	BrightnessTag string
 	Toast         string
 	ToastUntil    time.Time
@@ -62,8 +69,11 @@ type State struct {
 type Renderer struct {
 	fonts      *fb.FontBank
 	canvas     *image.RGBA
+	landCanvas *image.RGBA
 	padY       int
 	padDir     int
+	padX       int
+	padXDir    int
 	lastBounce time.Time
 }
 
@@ -71,8 +81,11 @@ func NewRenderer(w, h int) *Renderer {
 	return &Renderer{
 		fonts:      fb.NewFontBank(),
 		canvas:     image.NewRGBA(image.Rect(0, 0, w, h)),
+		landCanvas: image.NewRGBA(image.Rect(0, 0, h, w)),
 		padY:       110, // clear Mi 8 notch (~88px)
 		padDir:     1,
+		padX:       124, // clear Mi 8 notch (~88px) in landscape
+		padXDir:    1,
 		lastBounce: time.Now(),
 	}
 }
@@ -89,11 +102,22 @@ func (r *Renderer) stepBounce() {
 			r.padY = 110
 			r.padDir = 1
 		}
+		r.padX += r.padXDir * 2
+		if r.padX >= 158 {
+			r.padX = 158
+			r.padXDir = -1
+		} else if r.padX <= 110 {
+			r.padX = 110
+			r.padXDir = 1
+		}
 	}
 }
 
 func (r *Renderer) Render(s metrics.Snapshot, st State) *image.RGBA {
 	r.stepBounce()
+	if st.Orientation == "landscape" || st.Orientation == "landscape_flip" {
+		return r.renderLandscape(s, st)
+	}
 	img := r.canvas
 	fb.Clear(img, colBG)
 
@@ -104,17 +128,19 @@ func (r *Renderer) Render(s metrics.Snapshot, st State) *image.RGBA {
 	case 0:
 		r.drawOverview(img, y, s)
 	case 1:
-		r.drawDockerTop(img, y, s)
+		r.drawThermalAndCores(img, y, s)
 	case 2:
-		r.drawHardwareQR(img, y, s, st.WebPort)
+		r.drawDockerTop(img, y, s)
 	case 3:
+		r.drawHardwareQR(img, y, s, st.WebPort)
+	case 4:
 		r.drawActions(img, y, st)
 	}
 
 	// Footer hint bar
 	fy := r.padY + 1835
 	hint := "PWR: Sleep  |  VOL+/-: Page  |  Hold V+: Bright  |  Hold V-: Always-ON"
-	if st.Page == 3 {
+	if st.Page == PageActions {
 		hint = "VOL+/-: Select  |  PWR: Execute  |  Hold V+: Bright  |  Hold V-: Always-ON"
 	}
 	fb.DrawTextCenter(img, r.fonts.Face("mono", 22), 540, fy, hint, colDim)
@@ -151,7 +177,7 @@ func (r *Renderer) drawHeader(img *image.RGBA, y int, s metrics.Snapshot, st Sta
 		modeStr = "ALWAYS ON"
 		modeCol = colMagenta
 	}
-	fb.DrawTextRight(img, r.fonts.Face("bold", 34), x+w-34, y+58, fmt.Sprintf("PAGE %d/4", st.Page+1), colWhite)
+	fb.DrawTextRight(img, r.fonts.Face("bold", 34), x+w-34, y+58, fmt.Sprintf("PAGE %d/%d", st.Page+1, TotalPages), colWhite)
 	fb.DrawTextRight(img, r.fonts.Face("bold", 24), x+w-34, y+96, modeStr, modeCol)
 	fb.DrawTextRight(img, r.fonts.Face("mono", 22), x+w-34, y+128, "BL:"+st.BrightnessTag+"  UP:"+fmtUptime(s.UptimeSec), colDim)
 
@@ -194,8 +220,8 @@ func (r *Renderer) drawOverview(img *image.RGBA, y int, s metrics.Snapshot) {
 	// Big KPI numbers
 	fb.DrawText(img, r.fonts.Face("bold", 54), x+34, y+115, fmt.Sprintf("%.0f%%", s.CPUPct), pctColor(s.CPUPct, false))
 	fb.DrawText(img, r.fonts.Face("mono", 22), x+165, y+110, "CPU", colDim)
-	fb.DrawText(img, r.fonts.Face("bold", 54), x+280, y+115, fmt.Sprintf("%.1fC", s.CPUMaxC), tempColor(s.CPUMaxC, 65, 85))
-	fb.DrawText(img, r.fonts.Face("mono", 22), x+465, y+110, "MAX", colDim)
+	fb.DrawText(img, r.fonts.Face("bold", 54), x+280, y+115, fmt.Sprintf("%.1f°C", s.CPUMaxC), tempColor(s.CPUMaxC, 65, 85))
+	fb.DrawText(img, r.fonts.Face("mono", 22), x+485, y+110, "MAX", colDim)
 	fb.DrawTextRight(img, r.fonts.Face("mono", 24), x+w-34, y+98,
 		fmt.Sprintf("S:%d/%d  G:%d/%d MHz", s.SilverCurMHz, s.SilverCapMHz, s.GoldCurMHz, s.GoldCapMHz), colWhite)
 	fb.DrawTextRight(img, r.fonts.Face("mono", 22), x+w-34, y+128, "Load: "+s.LoadAvg, colDim)
@@ -207,7 +233,7 @@ func (r *Renderer) drawOverview(img *image.RGBA, y int, s metrics.Snapshot) {
 		100.0,
 	)
 	fb.DrawText(img, r.fonts.Face("mono", 20), x+34, y+444, "--- CPU % (0-100)", colCyan)
-	fb.DrawText(img, r.fonts.Face("mono", 20), x+290, y+444, "--- CPU Temp C (0-100)", colYellow)
+	fb.DrawText(img, r.fonts.Face("mono", 20), x+290, y+444, "--- CPU Temp °C (0-100)", colYellow)
 	fb.DrawTextRight(img, r.fonts.Face("mono", 20), x+w-34, y+444, "60s window", colDim)
 	y += ch + 26
 
@@ -244,8 +270,14 @@ func (r *Renderer) drawOverview(img *image.RGBA, y int, s metrics.Snapshot) {
 		fmt.Sprintf("TX %s/s", fmtBytes(s.NetTxBps)), colCyan)
 	fb.DrawText(img, r.fonts.Face("mono", 24), x+34, y+212,
 		fmt.Sprintf("Total : RX %s  |  TX %s", fmtBytes(float64(s.NetRxTot)), fmtBytes(float64(s.NetTxTot))), colDim)
+	altNetLabel := "USB"
+	altNetIP := s.USBIP
+	if s.EthIP != "" && s.EthIP != "down" {
+		altNetLabel = "LAN"
+		altNetIP = s.EthIP
+	}
 	fb.DrawText(img, r.fonts.Face("mono", 24), x+34, y+254,
-		fmt.Sprintf("Tailscale: %-15s  USB: %s", s.TSIP, s.USBIP), colDim)
+		fmt.Sprintf("Tailscale: %-15s  %s: %s", s.TSIP, altNetLabel, altNetIP), colDim)
 	fb.DrawText(img, r.fonts.Face("mono", 24), x+34, y+292,
 		fmt.Sprintf("SSH: ssh %s@%s", s.SSHUser, s.WifiIP), colWhite)
 	y += nh + 26
@@ -262,7 +294,7 @@ func (r *Renderer) drawOverview(img *image.RGBA, y int, s metrics.Snapshot) {
 	fb.DrawTextRight(img, r.fonts.Face("bold", 26), x+w-34, y+48, s.ChgMode+" [60-80%]", chgCol)
 
 	r.drawLabeledBar(img, x+34, y+86, w-68, "BATTERY",
-		fmt.Sprintf("%d%% (%s)  %.1fC", s.BatPct, s.BatStatus, s.BatTempC),
+		fmt.Sprintf("%d%% (%s)  %.1f°C", s.BatPct, s.BatStatus, s.BatTempC),
 		float64(s.BatPct), pctColor(float64(s.BatPct), true))
 
 	pCol := colWhite
@@ -273,6 +305,109 @@ func (r *Renderer) drawOverview(img *image.RGBA, y int, s metrics.Snapshot) {
 		fmt.Sprintf("%+.2f W", s.PowerWatts), pCol)
 	fb.DrawText(img, r.fonts.Face("mono", 26), x+240, y+228,
 		fmt.Sprintf("%+d mA   |   %.3f V   |   Type-C: %s", s.BatCurrMA, s.BatVoltV, s.TypeCRole), colDim)
+}
+
+func (r *Renderer) drawThermalAndCores(img *image.RGBA, y int, s metrics.Snapshot) {
+	const x, w = 40, 1000
+
+	// Card 1: 8-Core CPU Freq, Load & Temp
+	ch := 650
+	fb.FillRoundRect(img, x, y, w, ch, 24, colCard)
+	fb.StrokeRoundRect(img, x, y, w, ch, 24, 2, colBorder)
+	fb.DrawText(img, r.fonts.Face("bold", 28), x+34, y+48, "CPU CORES · FREQ, LOAD & TEMP", colCyan)
+	fb.DrawTextRight(img, r.fonts.Face("bold", 26), x+w-34, y+48, s.ThermalTier, tierColor(s.ThermalTier))
+
+	// Cluster column headers
+	const colW = 452
+	leftX := x + 34
+	rightX := x + 34 + colW + 28
+	silverCapCol := colDim
+	if s.SilverCapMHz > 0 && s.SilverCapMHz < 1700 {
+		silverCapCol = colYellow
+	}
+	goldCapCol := colDim
+	if s.GoldCapMHz > 0 && s.GoldCapMHz < 2600 {
+		goldCapCol = colYellow
+	}
+	fb.DrawText(img, r.fonts.Face("bold", 22), leftX, y+92, "SILVER 0-3 (LITTLE)", colCyan)
+	fb.DrawTextRight(img, r.fonts.Face("mono", 20), leftX+colW, y+92, fmt.Sprintf("CAP %d MHz", s.SilverCapMHz), silverCapCol)
+	fb.DrawText(img, r.fonts.Face("bold", 22), rightX, y+92, "GOLD 4-7 (BIG)", colMagenta)
+	fb.DrawTextRight(img, r.fonts.Face("mono", 20), rightX+colW, y+92, fmt.Sprintf("CAP %d MHz", s.GoldCapMHz), goldCapCol)
+
+	for _, core := range s.Cores {
+		if core.ID < 0 || core.ID >= 8 {
+			continue
+		}
+		cx := leftX
+		row := core.ID
+		accent := colCyan
+		if core.ID >= 4 {
+			cx = rightX
+			row = core.ID - 4
+			accent = colMagenta
+		}
+		cy := y + 112 + row*130
+		fb.FillRoundRect(img, cx, cy, colW, 118, 16, color.RGBA{18, 27, 44, 255})
+		fb.StrokeRoundRect(img, cx, cy, colW, 118, 16, 2, colBorder)
+
+		fb.DrawText(img, r.fonts.Face("bold", 26), cx+18, cy+38, fmt.Sprintf("CPU%d", core.ID), accent)
+		fb.DrawTextCenter(img, r.fonts.Face("mono", 24), cx+colW/2+10, cy+38, fmt.Sprintf("%4d MHz", core.CurMHz), colWhite)
+		fb.DrawTextRight(img, r.fonts.Face("bold", 24), cx+colW-18, cy+38, fmt.Sprintf("%.1f°C", core.TempC), tempColor(core.TempC, 65, 85))
+
+		fb.DrawText(img, r.fonts.Face("mono", 20), cx+18, cy+74, "LOAD", colDim)
+		fb.DrawTextRight(img, r.fonts.Face("bold", 24), cx+colW-18, cy+74, fmt.Sprintf("%.0f%%", core.UsagePct), pctColor(core.UsagePct, false))
+		fb.DrawProgressBar(img, cx+18, cy+88, colW-36, 16, core.UsagePct, colBarBG, pctColor(core.UsagePct, false))
+	}
+	y += ch + 26
+
+	// Card 2: Full Device Thermals (All Sensors)
+	th := 824
+	fb.FillRoundRect(img, x, y, w, th, 24, colCard)
+	fb.StrokeRoundRect(img, x, y, w, th, 24, 2, colBorder)
+	fb.DrawText(img, r.fonts.Face("bold", 28), x+34, y+48, "FULL DEVICE THERMALS", colCyan)
+	fb.DrawTextRight(img, r.fonts.Face("bold", 28), x+w-34, y+48, fmt.Sprintf("PEAK %.1f°C", s.CPUMaxC), tempColor(s.CPUMaxC, 65, 85))
+
+	// Primary 8 sensors as 4x2 bar matrix
+	primaryCount := 8
+	if len(s.Thermals) < primaryCount {
+		primaryCount = len(s.Thermals)
+	}
+	for i := 0; i < primaryCount; i++ {
+		tz := s.Thermals[i]
+		cx := leftX
+		if i%2 == 1 {
+			cx = rightX
+		}
+		ry := y + 82 + (i/2)*96
+		barPct := tz.TempC
+		if tz.Key == "qcom-battery" {
+			barPct = tz.TempC * 2.0
+		}
+		r.drawCompactBar(img, cx, ry, colW, tz.Label, fmt.Sprintf("%.1f°C", tz.TempC), barPct, tempColor(tz.TempC, tz.WarnC, tz.CritC))
+	}
+
+	// Secondary SoC subsystem sensors grid
+	subY := y + 480
+	fb.FillRect(img, x+34, subY, w-68, 2, colBorder)
+	fb.DrawText(img, r.fonts.Face("bold", 22), x+34, subY+34, "SOC & SUBSYSTEM SENSORS", colDim)
+
+	if len(s.Thermals) > primaryCount {
+		subs := s.Thermals[primaryCount:]
+		for i, tz := range subs {
+			if i >= 8 {
+				break
+			}
+			cx := leftX
+			if i%2 == 1 {
+				cx = rightX
+			}
+			py := subY + 52 + (i/2)*70
+			fb.FillRoundRect(img, cx, py, colW, 56, 12, color.RGBA{18, 27, 44, 255})
+			fb.StrokeRoundRect(img, cx, py, colW, 56, 12, 1, colBorder)
+			fb.DrawText(img, r.fonts.Face("mono", 22), cx+18, py+36, truncate(tz.Label, 18), colWhite)
+			fb.DrawTextRight(img, r.fonts.Face("bold", 24), cx+colW-18, py+36, fmt.Sprintf("%.1f°C", tz.TempC), tempColor(tz.TempC, tz.WarnC, tz.CritC))
+		}
+	}
 }
 
 func (r *Renderer) drawDockerTop(img *image.RGBA, y int, s metrics.Snapshot) {
@@ -345,55 +480,67 @@ func (r *Renderer) drawDockerTop(img *image.RGBA, y int, s metrics.Snapshot) {
 func (r *Renderer) drawHardwareQR(img *image.RGBA, y int, s metrics.Snapshot, webPort string) {
 	const x, w = 40, 1000
 
-	// Card 1: Thermal Sensors Bar Chart
-	th := 540
-	fb.FillRoundRect(img, x, y, w, th, 24, colCard)
-	fb.StrokeRoundRect(img, x, y, w, th, 24, 2, colBorder)
-	fb.DrawText(img, r.fonts.Face("bold", 30), x+34, y+52, "THERMAL ZONES & SILICON", colCyan)
-
-	r.drawLabeledBar(img, x+34, y+88, w-68, "Cluster0 (Silver)", fmt.Sprintf("%.1f C", s.Cluster0C), s.Cluster0C, tempColor(s.Cluster0C, 65, 85))
-	r.drawLabeledBar(img, x+34, y+174, w-68, "Cluster1 (Gold)", fmt.Sprintf("%.1f C", s.Cluster1C), s.Cluster1C, tempColor(s.Cluster1C, 65, 85))
-	r.drawLabeledBar(img, x+34, y+260, w-68, "GPU (Adreno 630)", fmt.Sprintf("%.1f C", s.GPUC), s.GPUC, tempColor(s.GPUC, 60, 80))
-	r.drawLabeledBar(img, x+34, y+346, w-68, "PM8998 PMIC", fmt.Sprintf("%.1f C", s.PMICC), s.PMICC, tempColor(s.PMICC, 55, 75))
-	r.drawLabeledBar(img, x+34, y+432, w-68, "Battery", fmt.Sprintf("%.1f C", s.BatTempC), s.BatTempC*2.0, tempColor(s.BatTempC, 40, 44))
-	y += th + 26
-
-	// Card 2: Storage & Wi-Fi Stability
-	sh := 340
+	// Card 1: Hardware & Kernel Stability
+	sh := 560
 	fb.FillRoundRect(img, x, y, w, sh, 24, colCard)
 	fb.StrokeRoundRect(img, x, y, w, sh, 24, 2, colBorder)
-	fb.DrawText(img, r.fonts.Face("bold", 30), x+34, y+52, "UFS 2.1 & WI-FI STABILITY", colCyan)
+	fb.DrawText(img, r.fonts.Face("bold", 30), x+34, y+54, "HARDWARE & KERNEL STABILITY", colCyan)
 
-	fb.DrawText(img, r.fonts.Face("mono", 26), x+34, y+112,
-		fmt.Sprintf("UFS RPM Control : %s (rpm_lvl=%s)", s.UFSControl, s.UFSRpmLvl), colGreen)
-	fb.DrawText(img, r.fonts.Face("mono", 26), x+34, y+158,
+	ufsCol := colGreen
+	if s.UFSControl != "on" {
+		ufsCol = colRed
+	}
+	fb.DrawText(img, r.fonts.Face("mono", 26), x+34, y+118,
+		fmt.Sprintf("UFS RPM Control : %s (rpm_lvl=%s)", s.UFSControl, s.UFSRpmLvl), ufsCol)
+	fb.DrawText(img, r.fonts.Face("mono", 26), x+34, y+168,
 		fmt.Sprintf("UFS Boot Errors : %d  (0 delta = healthy)", s.UFSErrCnt), colWhite)
-	fb.DrawText(img, r.fonts.Face("mono", 26), x+34, y+216,
+
+	idleCol := colGreen
+	idleStr := fmt.Sprintf("%d/%d disabled (RCU safe)", s.CPUIdleState1Off, s.CPUIdleCoreTotal)
+	if s.CPUIdleCoreTotal == 0 || s.CPUIdleState1Off < s.CPUIdleCoreTotal {
+		idleCol = colYellow
+		idleStr = fmt.Sprintf("%d/%d disabled (WARN)", s.CPUIdleState1Off, s.CPUIdleCoreTotal)
+	}
+	fb.DrawText(img, r.fonts.Face("mono", 26), x+34, y+224,
+		"CPUidle state1  : "+idleStr, idleCol)
+
+	fb.DrawText(img, r.fonts.Face("mono", 26), x+34, y+280,
 		fmt.Sprintf("Wi-Fi Link      : %s  |  %s  |  %s", s.WifiFreq, s.WifiRate, s.WifiRSSI), colCyan)
 	wcCol := colGreen
 	if s.WifiCrash > 0 {
 		wcCol = colRed
 	}
-	fb.DrawText(img, r.fonts.Face("mono", 26), x+34, y+262,
+	fb.DrawText(img, r.fonts.Face("mono", 26), x+34, y+330,
 		fmt.Sprintf("ath10k Crashes  : %d  (novht patch active)", s.WifiCrash), wcCol)
-	fb.DrawText(img, r.fonts.Face("mono", 24), x+34, y+308,
-		fmt.Sprintf("Kernel          : %s", s.Kernel), colDim)
-	y += sh + 26
 
-	// Card 3: Web Console QR Code
-	qh := 560
+	ethText := "down"
+	ethCol := colDim
+	if s.EthIP != "" && s.EthIP != "down" {
+		ethText = fmt.Sprintf("%s (%s)", s.EthIP, s.EthIface)
+		ethCol = colGreen
+	}
+	fb.DrawText(img, r.fonts.Face("mono", 26), x+34, y+386,
+		"Ethernet LAN    : "+ethText, ethCol)
+	fb.DrawText(img, r.fonts.Face("mono", 26), x+34, y+442,
+		fmt.Sprintf("Thermal Peak    : CPU %.1f°C | GPU %.1f°C | Bat %.1f°C", s.CPUMaxC, s.GPUC, s.BatTempC), colYellow)
+	fb.DrawText(img, r.fonts.Face("mono", 24), x+34, y+502,
+		fmt.Sprintf("Kernel          : %s", s.Kernel), colDim)
+	y += sh + 28
+
+	// Card 2: Web Console QR Code
+	qh := 600
 	fb.FillRoundRect(img, x, y, w, qh, 24, colCard)
 	fb.StrokeRoundRect(img, x, y, w, qh, 24, 2, colBorder)
-	fb.DrawText(img, r.fonts.Face("bold", 30), x+34, y+52, "SCAN FOR WEB CONSOLE", colCyan)
+	fb.DrawText(img, r.fonts.Face("bold", 30), x+34, y+54, "SCAN FOR WEB CONSOLE", colCyan)
 
 	webURL := fmt.Sprintf("http://%s%s", s.WifiIP, webPort)
-	fb.DrawQRCode(img, x+46, y+98, 410, webURL)
-	fb.DrawText(img, r.fonts.Face("bold", 30), x+495, y+165, "Embedded Web UI", colWhite)
-	fb.DrawText(img, r.fonts.Face("mono", 26), x+495, y+218, webURL, colGreen)
-	fb.DrawText(img, r.fonts.Face("mono", 22), x+495, y+280, "Live metrics & Docker", colDim)
-	fb.DrawText(img, r.fonts.Face("mono", 22), x+495, y+316, "Remote screen control", colDim)
-	fb.DrawText(img, r.fonts.Face("mono", 22), x+495, y+352, "Webhook Notify API:", colDim)
-	fb.DrawText(img, r.fonts.Face("mono", 22), x+495, y+388, "POST /api/notify", colYellow)
+	fb.DrawQRCode(img, x+46, y+110, 430, webURL)
+	fb.DrawText(img, r.fonts.Face("bold", 30), x+510, y+175, "Embedded Web UI", colWhite)
+	fb.DrawText(img, r.fonts.Face("mono", 26), x+510, y+230, webURL, colGreen)
+	fb.DrawText(img, r.fonts.Face("mono", 22), x+510, y+295, "Live 8-core & thermals", colDim)
+	fb.DrawText(img, r.fonts.Face("mono", 22), x+510, y+335, "Remote screen & status", colDim)
+	fb.DrawText(img, r.fonts.Face("mono", 22), x+510, y+375, "Webhook Notify API:", colDim)
+	fb.DrawText(img, r.fonts.Face("mono", 22), x+510, y+415, "POST /api/notify", colYellow)
 }
 
 func (r *Renderer) drawActions(img *image.RGBA, y int, st State) {
@@ -404,7 +551,7 @@ func (r *Renderer) drawActions(img *image.RGBA, y int, st State) {
 	fb.DrawText(img, r.fonts.Face("bold", 34), x+34, y+60, "QUICK ACTIONS (PHYSICAL KEYS)", colCyan)
 	fb.DrawText(img, r.fonts.Face("mono", 24), x+34, y+104, "Use VOL+ / VOL- to select, press POWER to execute.", colDim)
 
-	iy := y + 160
+	iy := y + 148
 	for i, act := range Actions {
 		selected := (i == st.MenuIdx)
 		bg := color.RGBA{18, 27, 44, 255}
@@ -420,20 +567,20 @@ func (r *Renderer) drawActions(img *image.RGBA, y int, st State) {
 			border = colRed
 			txt = colRed
 		}
-		fb.FillRoundRect(img, x+34, iy, w-68, 128, 18, bg)
-		fb.StrokeRoundRect(img, x+34, iy, w-68, 128, 18, 3, border)
+		fb.FillRoundRect(img, x+34, iy, w-68, 114, 18, bg)
+		fb.StrokeRoundRect(img, x+34, iy, w-68, 114, 18, 3, border)
 		prefix := "   "
 		if selected {
 			prefix = ">  "
 		}
-		fb.DrawText(img, r.fonts.Face("bold", 34), x+64, iy+76, prefix+act.Label, txt)
-		iy += 152
+		fb.DrawText(img, r.fonts.Face("bold", 32), x+64, iy+68, prefix+act.Label, txt)
+		iy += 134
 	}
 
 	if time.Now().Before(st.RebootConfirm) {
-		fb.FillRoundRect(img, x+34, y+1260, w-68, 140, 18, color.RGBA{90, 16, 26, 255})
-		fb.StrokeRoundRect(img, x+34, y+1260, w-68, 140, 18, 3, colRed)
-		fb.DrawTextCenter(img, r.fonts.Face("bold", 34), x+w/2, y+1342, "!! PRESS POWER AGAIN TO CONFIRM REBOOT !!", colWhite)
+		fb.FillRoundRect(img, x+34, y+1270, w-68, 130, 18, color.RGBA{90, 16, 26, 255})
+		fb.StrokeRoundRect(img, x+34, y+1270, w-68, 130, 18, 3, colRed)
+		fb.DrawTextCenter(img, r.fonts.Face("bold", 34), x+w/2, y+1348, "!! PRESS POWER AGAIN TO CONFIRM REBOOT !!", colWhite)
 	}
 }
 
@@ -476,6 +623,12 @@ func (r *Renderer) drawLabeledBar(img *image.RGBA, x, y, w int, label, valText s
 	fb.DrawText(img, r.fonts.Face("bold", 26), x, y+24, label, colWhite)
 	fb.DrawTextRight(img, r.fonts.Face("mono", 24), x+w, y+24, valText, colDim)
 	fb.DrawProgressBar(img, x, y+40, w, 26, pct, colBarBG, fg)
+}
+
+func (r *Renderer) drawCompactBar(img *image.RGBA, x, y, w int, label, valText string, pct float64, fg color.RGBA) {
+	fb.DrawText(img, r.fonts.Face("bold", 22), x, y+24, truncate(label, 18), colWhite)
+	fb.DrawTextRight(img, r.fonts.Face("bold", 24), x+w, y+24, valText, fg)
+	fb.DrawProgressBar(img, x, y+38, w, 20, pct, colBarBG, fg)
 }
 
 func pctColor(pct float64, invert bool) color.RGBA {

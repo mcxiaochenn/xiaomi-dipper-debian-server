@@ -1,11 +1,13 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -16,6 +18,57 @@ import (
 	"github.com/mcxiaochenn/xiaomi-dipper-debian-server/panel/internal/ui"
 	"github.com/mcxiaochenn/xiaomi-dipper-debian-server/panel/internal/web"
 )
+
+const stateFilePath = "/var/lib/mi8-panel/state.json"
+
+type persistedState struct {
+	Orientation string `json:"orientation"`
+	AlwaysOn    bool   `json:"always_on"`
+	BrightIdx   int    `json:"bright_idx"`
+}
+
+var orientations = []struct {
+	name  string
+	label string
+	rot   int
+}{
+	{"portrait", "Portrait (1080x2248)", fb.RotPortrait},
+	{"landscape", "Landscape (Keys Top)", fb.RotLandscapeCCW},
+	{"landscape_flip", "Landscape (Flipped)", fb.RotLandscapeCW},
+}
+
+func orientationIndex(name string) int {
+	for i, o := range orientations {
+		if o.name == name {
+			return i
+		}
+	}
+	return 0
+}
+
+func loadPersistedState() persistedState {
+	ps := persistedState{
+		Orientation: strings.TrimSpace(os.Getenv("MI8_ORIENTATION")),
+		BrightIdx:   1,
+	}
+	if b, err := os.ReadFile(stateFilePath); err == nil {
+		_ = json.Unmarshal(b, &ps)
+	}
+	if ps.Orientation == "" {
+		ps.Orientation = "portrait"
+	}
+	if ps.BrightIdx < 0 || ps.BrightIdx >= len(brightnessLevels) {
+		ps.BrightIdx = 1
+	}
+	return ps
+}
+
+func savePersistedState(ps persistedState) {
+	_ = os.MkdirAll(filepath.Dir(stateFilePath), 0755)
+	if b, err := json.MarshalIndent(ps, "", "  "); err == nil {
+		_ = os.WriteFile(stateFilePath, b, 0644)
+	}
+}
 
 var brightnessLevels = []struct {
 	val int
@@ -80,13 +133,16 @@ func main() {
 		}
 	}()
 
-	brightIdx := 1
+	ps := loadPersistedState()
+	brightIdx := ps.BrightIdx
+	orientIdx := orientationIndex(ps.Orientation)
 	screenOn := true
 	lastActivity := time.Now()
 	st := ui.State{
 		Page:          0,
 		MenuIdx:       0,
-		AlwaysOn:      false,
+		AlwaysOn:      ps.AlwaysOn,
+		Orientation:   orientations[orientIdx].name,
 		BrightnessTag: brightnessLevels[brightIdx].tag,
 		WebPort:       webAddr,
 	}
@@ -96,8 +152,33 @@ func main() {
 		st.ToastUntil = time.Now().Add(4 * time.Second)
 	}
 
+	persistPrefs := func() {
+		savePersistedState(persistedState{
+			Orientation: orientations[orientIdx].name,
+			AlwaysOn:    st.AlwaysOn,
+			BrightIdx:   brightIdx,
+		})
+	}
+
+	syncScreenState := func() {
+		col.SetScreenState(metrics.ScreenState{
+			ScreenOn:      screenOn,
+			AlwaysOn:      st.AlwaysOn,
+			Page:          st.Page,
+			TotalPages:    ui.TotalPages,
+			BrightnessTag: brightnessLevels[brightIdx].tag,
+			BrightnessVal: brightnessLevels[brightIdx].val,
+			Orientation:   orientations[orientIdx].name,
+		})
+	}
+
+	flushScreen := func() {
+		_ = screen.FlushRotated(rend.Render(col.Snapshot(), st), orientations[orientIdx].rot)
+	}
+
 	screen.SetBlank(true, brightnessLevels[brightIdx].val)
-	_ = screen.Flush(rend.Render(col.Snapshot(), st))
+	syncScreenState()
+	flushScreen()
 
 	uiTick := time.NewTicker(1 * time.Second)
 	defer uiTick.Stop()
@@ -117,6 +198,7 @@ func main() {
 				screenOn = true
 				screen.SetBlank(true, brightnessLevels[brightIdx].val)
 			}
+			syncScreenState()
 			redraw = true
 
 		case req := <-ctrlCh:
@@ -129,7 +211,7 @@ func main() {
 				screenOn = false
 				screen.SetBlank(false, brightnessLevels[brightIdx].val)
 			case "page":
-				if req.Val >= 0 && req.Val <= 3 {
+				if req.Val >= 0 && req.Val < ui.TotalPages {
 					st.Page = req.Val
 				}
 				screenOn = true
@@ -141,12 +223,31 @@ func main() {
 				} else {
 					setToast("Mode: Auto-blank 30s")
 				}
+				persistPrefs()
 			case "brightness":
 				brightIdx = (brightIdx + 1) % len(brightnessLevels)
 				st.BrightnessTag = brightnessLevels[brightIdx].tag
 				screen.SetBrightness(brightnessLevels[brightIdx].val)
 				setToast(fmt.Sprintf("Brightness: %s (%d)", st.BrightnessTag, brightnessLevels[brightIdx].val))
+				persistPrefs()
+			case "rotate":
+				orientIdx = (orientIdx + 1) % len(orientations)
+				st.Orientation = orientations[orientIdx].name
+				screenOn = true
+				screen.SetBlank(true, brightnessLevels[brightIdx].val)
+				setToast("Screen: " + orientations[orientIdx].label)
+				persistPrefs()
+			case "orientation":
+				if req.Val >= 0 && req.Val < len(orientations) {
+					orientIdx = req.Val
+					st.Orientation = orientations[orientIdx].name
+					screenOn = true
+					screen.SetBlank(true, brightnessLevels[brightIdx].val)
+					setToast("Screen: " + orientations[orientIdx].label)
+					persistPrefs()
+				}
 			}
+			syncScreenState()
 			redraw = screenOn
 
 		case ka := <-keyCh:
@@ -160,6 +261,7 @@ func main() {
 			if !screenOn {
 				screenOn = true
 				screen.SetBlank(true, brightnessLevels[brightIdx].val)
+				syncScreenState()
 				redraw = true
 				break
 			}
@@ -170,6 +272,8 @@ func main() {
 					st.BrightnessTag = brightnessLevels[brightIdx].tag
 					screen.SetBrightness(brightnessLevels[brightIdx].val)
 					setToast(fmt.Sprintf("Brightness: %s (%d)", st.BrightnessTag, brightnessLevels[brightIdx].val))
+					persistPrefs()
+					syncScreenState()
 					redraw = true
 				case input.KeyVolDown:
 					st.AlwaysOn = !st.AlwaysOn
@@ -178,15 +282,24 @@ func main() {
 					} else {
 						setToast("Mode: Auto-blank 30s")
 					}
+					persistPrefs()
+					syncScreenState()
 					redraw = true
 				}
 			} else {
 				switch ka.Code {
 				case input.KeyPower:
-					if st.Page == 3 {
-						if runQuickAction(ui.Actions[st.MenuIdx].Code, &st, setToast) == "blank" {
+					if st.Page == ui.PageActions {
+						res := runQuickAction(ui.Actions[st.MenuIdx].Code, &st, setToast)
+						if res == "blank" {
 							screenOn = false
 							screen.SetBlank(false, brightnessLevels[brightIdx].val)
+						} else if res == "rotate" {
+							orientIdx = (orientIdx + 1) % len(orientations)
+							st.Orientation = orientations[orientIdx].name
+							setToast("Screen: " + orientations[orientIdx].label)
+							persistPrefs()
+							redraw = true
 						} else {
 							redraw = true
 						}
@@ -194,19 +307,22 @@ func main() {
 						screenOn = false
 						screen.SetBlank(false, brightnessLevels[brightIdx].val)
 					}
+					syncScreenState()
 				case input.KeyVolUp:
-					if st.Page == 3 {
+					if st.Page == ui.PageActions {
 						st.MenuIdx = (st.MenuIdx - 1 + len(ui.Actions)) % len(ui.Actions)
 					} else {
-						st.Page = (st.Page - 1 + 4) % 4
+						st.Page = (st.Page - 1 + ui.TotalPages) % ui.TotalPages
 					}
+					syncScreenState()
 					redraw = true
 				case input.KeyVolDown:
-					if st.Page == 3 {
+					if st.Page == ui.PageActions {
 						st.MenuIdx = (st.MenuIdx + 1) % len(ui.Actions)
 					} else {
-						st.Page = (st.Page + 1) % 4
+						st.Page = (st.Page + 1) % ui.TotalPages
 					}
+					syncScreenState()
 					redraw = true
 				}
 			}
@@ -221,6 +337,7 @@ func main() {
 				if !st.AlwaysOn && !notifyActive && now.Sub(lastActivity) >= 30*time.Second {
 					screenOn = false
 					screen.SetBlank(false, brightnessLevels[brightIdx].val)
+					syncScreenState()
 				} else {
 					redraw = true
 				}
@@ -228,7 +345,7 @@ func main() {
 		}
 
 		if redraw && screenOn {
-			_ = screen.Flush(rend.Render(col.Snapshot(), st))
+			flushScreen()
 		}
 	}
 }
@@ -237,6 +354,8 @@ func runQuickAction(code string, st *ui.State, setToast func(string)) string {
 	switch code {
 	case "back":
 		st.Page = 0
+	case "rotate":
+		return "rotate"
 	case "blank":
 		return "blank"
 	case "wifi":
