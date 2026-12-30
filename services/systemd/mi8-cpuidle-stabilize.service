@@ -1,0 +1,11 @@
+[Unit]
+Description=Xiaomi Mi 8 (dipper) Disable Deep CPUidle Power-Collapse (Prevent SDM845 RCU Stalls)
+After=multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for f in /sys/devices/system/cpu/cpu*/cpuidle/state1/disable; do [ -w "$f" ] && echo 1 > "$f"; done'
+
+[Install]
+WantedBy=multi-user.target

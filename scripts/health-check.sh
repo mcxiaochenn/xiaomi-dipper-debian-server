@@ -84,7 +84,7 @@ else
   fail "systemd has $failed_cnt failed unit(s)"
 fi
 
-for svc in mi8-ufs-stabilize.service mi8-charge-guard.timer mi8-tty-dashboard.service earlyoom.service; do
+for svc in mi8-ufs-stabilize.service mi8-cpuidle-stabilize.service mi8-charge-guard.timer mi8-tty-dashboard.service earlyoom.service; do
   if systemctl is-active --quiet "$svc"; then
     ok "$svc is active"
   else

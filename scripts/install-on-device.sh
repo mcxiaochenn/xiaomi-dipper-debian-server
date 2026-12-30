@@ -109,6 +109,7 @@ install -D -m 755 "$REPO_ROOT/services/bin/mi8-thermal-guard.py" /usr/local/bin/
 install -D -m 755 "$REPO_ROOT/services/bin/mi8-tty-dashboard.py" /usr/local/bin/mi8-tty-dashboard.py
 
 install -D -m 644 "$REPO_ROOT/services/systemd/mi8-ufs-stabilize.service" /etc/systemd/system/mi8-ufs-stabilize.service
+install -D -m 644 "$REPO_ROOT/services/systemd/mi8-cpuidle-stabilize.service" /etc/systemd/system/mi8-cpuidle-stabilize.service
 install -D -m 644 "$REPO_ROOT/services/systemd/mi8-charge-guard.service" /etc/systemd/system/mi8-charge-guard.service
 install -D -m 644 "$REPO_ROOT/services/systemd/mi8-charge-guard.timer" /etc/systemd/system/mi8-charge-guard.timer
 install -D -m 644 "$REPO_ROOT/services/systemd/mi8-thermal-guard.service" /etc/systemd/system/mi8-thermal-guard.service
@@ -123,6 +124,7 @@ EOF
 
 systemctl daemon-reload
 systemctl enable --now mi8-ufs-stabilize.service
+systemctl enable --now mi8-cpuidle-stabilize.service
 systemctl enable --now mi8-charge-guard.timer
 systemctl enable --now mi8-thermal-guard.service
 
