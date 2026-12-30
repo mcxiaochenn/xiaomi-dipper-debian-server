@@ -46,6 +46,7 @@ done
 echo "[1/7] Installing APT, sysctl, udev, and droid-juicer configs..."
 install -D -m 644 "$REPO_ROOT/config/apt/99mi8-apt.conf" /etc/apt/apt.conf.d/99mi8-apt.conf
 install -D -m 644 "$REPO_ROOT/config/sysctl/99-mi8-server.conf" /etc/sysctl.d/99-mi8-server.conf
+install -D -m 644 "$REPO_ROOT/config/zram/zram-generator.conf" /etc/systemd/zram-generator.conf
 install -D -m 644 "$REPO_ROOT/config/udev/99-dipper-typec-sink.rules" /etc/udev/rules.d/99-dipper-typec-sink.rules
 install -D -m 644 "$REPO_ROOT/config/udev/99-dipper-ufs-stabilize.rules" /etc/udev/rules.d/99-dipper-ufs-stabilize.rules
 install -D -m 644 "$REPO_ROOT/config/droid-juicer/config.toml" /etc/droid-juicer/config.toml

@@ -14,8 +14,8 @@
 - **Wi-Fi 零崩溃（WCN3990 `ath10k` 内核补丁）**：提供标准内核补丁禁用 802.11ac VHT 并安全丢弃不完整 A-MSDU 分片，彻底解决小米 8 2019 原厂固件 `failed to extract amsdu: -11` → `firmware crashed!` 死穴。5GHz HT40 实测最高 **157 Mbps**，累计传输 **5.0 GB 零崩溃**。
 - **7×24 电池防鼓包（硬件级 60%–80% 充电控制）**：为 `qcom_pmi8998_charger` 增加 `charge_behaviour`（`auto` / `inhibit-charge`）内核补丁，配合 `mi8-charge-guard` 实现 **60%–80% 自动通断 + ≥ 43°C 高温禁充 + ≤ 25% 低电兜底**；配套 Type-C udev 规则防止接扩展坞时反充。
 - **性能本思路动态阶梯温控**：针对主线 SDM845 缺少 `cpufreq` 冷却绑定的问题，提供 5 档 **Fast Attack（1s 降档）/ Smooth Release（3s 滞回回血）** 动态温控守护（`mi8-thermal-guard`）——未达警告阈值（86°C）全速 `1766 / 2649 MHz` 顶满，触顶精准降频保电池，停载 5 秒自动回满血。
-- **AMOLED 防烧屏状态看板**：关闭臃肿桌面（Phosh/greetd），纯 `multi-user.target` 运行；TTY1 实时展示 IP、负载、温度、内存、磁盘、电量与充电模式，**30 秒自动息屏**，按电源/音量键随时唤醒。
-- **离线时钟与容器就绪**：集成 `fake-hwclock` 规避 PM8998 只读 RTC 离线重启变 1970 年的问题；内核完整开启 `OVERLAY_FS`、`BRIDGE`、`VETH`、`NETFILTER`、`NF_TABLES`、`MEMCG`、`USER_NS`，开箱即装 Docker / Tailscale。
+- **AMOLED 交互式极客控制台与防烧屏**：关闭臃肿桌面（Phosh/greetd），纯 `multi-user.target` 运行；TTY1 提供 **4 页 1Hz 零闪烁彩色仪表盘**（总览 / Docker 与 Top 进程 / 硬件传感器 / 免 SSH 快捷运维菜单），支持实时网速、整机功率、ZRAM 用量、三颗实体按键操控（短按电源息屏、音量翻页/选菜单、长按调亮度与切常亮摆件模式）、内核级屏蔽触屏防误触、以及老式电视超慢上下弹跳防烧屏。
+- **8G ZRAM、离线时钟与容器就绪**：内置 8GB `lzo-rle` ZRAM（配 `vm.page-cluster=0` 零预读调优）扩展内存余量；集成 `fake-hwclock` 规避 PM8998 只读 RTC 离线重启变 1970 年的问题；内核完整开启 `OVERLAY_FS`、`BRIDGE`、`VETH`、`NETFILTER`、`NF_TABLES`、`MEMCG`、`USER_NS`，开箱即装 Docker / Tailscale。
 
 ---
 
