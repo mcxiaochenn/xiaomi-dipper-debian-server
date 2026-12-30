@@ -1,0 +1,33 @@
+From: ChenDusk <mcxiaochen@blog.mcxiaochen.top>
+Subject: [PATCH] wifi: ath10k: disable VHT and purge incomplete A-MSDU to fix WCN3990 firmware crash
+
+On Xiaomi Mi 8 (SDM845 / WCN3990) with 2019 stock WLAN firmware, oversized 802.11ac
+VHT A-MSDU frames split across HTT in-order RX indications cause -EAGAIN (-11) and
+trigger ath10k firmware crash under sustained downloads. Disabling VHT keeps 5GHz
+802.11n HT40 at 300 Mbps (130-157 Mbps real TCP throughput) with zero crashes.
+
+--- a/drivers/net/wireless/ath/ath10k/mac.c
++++ b/drivers/net/wireless/ath/ath10k/mac.c
+@@ -5021,6 +5021,10 @@
+ 
+ 	ht_cap = ath10k_get_ht_cap(ar);
+ 	vht_cap = ath10k_create_vht_cap(ar);
++	/* WCN3990 FW crashes on split oversized A-MSDU (>3895B) across HTT indications */
++	ht_cap.cap &= ~IEEE80211_HT_CAP_MAX_AMSDU;
++	vht_cap.cap &= ~IEEE80211_VHT_CAP_MAX_MPDU_MASK;
++	vht_cap.vht_supported = false;
+ 
+ 	if (ar->phy_capability & WHAL_WLAN_11G_CAPABILITY) {
+ 		band = &ar->mac.sbands[NL80211_BAND_2GHZ];
+--- a/drivers/net/wireless/ath/ath10k/htt_rx.c
++++ b/drivers/net/wireless/ath/ath10k/htt_rx.c
+@@ -3338,7 +3338,8 @@
+ 			ath10k_htt_rx_h_enqueue(ar, &amsdu, status);
+ 			break;
+ 		case -EAGAIN:
+-			fallthrough;
++			__skb_queue_purge(&amsdu);
++			break;
+ 		default:
+ 			/* Should not happen. */
+ 			ath10k_warn(ar, "failed to extract amsdu: %d\n", ret);

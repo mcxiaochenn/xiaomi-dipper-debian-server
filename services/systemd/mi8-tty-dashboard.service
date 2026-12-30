@@ -1,0 +1,13 @@
+[Unit]
+Description=Mi 8 TTY1 Status Dashboard with 30s AMOLED Auto-Blank
+After=network-online.target getty@tty1.service
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/setfont -C /dev/tty1 /usr/share/consolefonts/Arabic-DejaVu43x24.psf.gz
+ExecStart=/usr/bin/python3 /usr/local/bin/mi8-tty-dashboard.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

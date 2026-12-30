@@ -1,0 +1,1 @@
+SUBSYSTEM=="typec", ACTION=="add|change", KERNEL=="port0-partner", ATTR{supports_usb_power_delivery}=="yes", RUN+="/bin/sh -c 'echo sink > /sys/class/typec/port0/power_role 2>/dev/null || true'"

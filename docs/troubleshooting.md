@@ -1,0 +1,47 @@
+# Troubleshooting & Root-Cause Handbook
+
+Real-world issues encountered while turning Xiaomi Mi 8 (`dipper`, SDM845) into a 24/7 mainline Debian 13 server, along with verified root causes and fixes.
+
+---
+
+### 1. UFS Resets Every 5 Seconds (`ufshcd_err_handler`, `host_reset`, `dev_reset`)
+- **Symptoms**: Idle `load average` stuck around `1.0+`, `dmesg` flooded with `UFS_DBG_RD_REG_*` / `saved_uic_err = 64` every 5 seconds, or hard I/O hangs during `apt` installs.
+- **Root Cause**: Samsung UFS (`KLUDG4U1EA-B0C1`) on SDM845 fails to resume cleanly from Linux Runtime PM (`power/control=auto`, `rpm_lvl=3` = Hibern8 + Sleep). Disabling only `clkscale/clkgate/auto_hibern8` is **not** enough if Runtime PM remains `auto`.
+- **Fix**: `mi8-ufs-stabilize.service` writes `on` to `power/control` and `0` to `rpm_lvl`, `clkscale_enable`, `clkgate_enable`, `auto_hibern8`. Verified **0 new errors** over 15.1 GiB random I/O.
+
+### 2. Wi-Fi Stalls & Dies After 1–9 MB Download (`failed to extract amsdu: -11`, `firmware crashed!`)
+- **Symptoms**: `ping` and SSH work, but `apt-get` or `curl` freezes after a few megabytes and `dmesg` prints `ath10k_snoc: failed to extract amsdu: -11` followed by `firmware crashed!`.
+- **Root Cause**: Stock 2019 WCN3990 firmware (`WLAN.HL.2.0.c3-00534`) splits oversized 802.11ac VHT A-MSDU frames across HTT in-order RX indications. Module parameters like `cryptmode=1` or `frame_mode=2` do not fix it.
+- **Fix**: Apply `patches/kernel/0002-wifi-ath10k-disable-vht-and-avoid-amsdu-recovery-crash.patch` (or deploy `ath10k_core-novht.ko`). Keeps 5GHz 802.11n HT40 at 300 Mbps link rate (127–157 Mbps real TCP) with **0 crashes** across 5.0 GB+.
+
+### 3. `apt-get` Cannot Connect / Resolve Domains (While `curl` or `ping` Works)
+- **Symptoms**: `apt-get update` fails with temporary resolution or socket errors under `_apt`.
+- **Root Cause**: Kernel Android paranoid networking / sandboxed `_apt` user socket restrictions + flaky IPv6 routes.
+- **Fix**: Install `config/apt/99mi8-apt.conf` (`APT::Sandbox::User "root";` and `Acquire::ForceIPv4 "true";`).
+
+### 4. Windows PowerShell `adb exec-out ... > part.img` Produces Corrupt Backups
+- **Symptoms**: Restored images fail to boot or SHA256 never matches device-side `sha256sum`.
+- **Root Cause**: PowerShell redirection `>` decodes stdout as text and mangles binary bytes.
+- **Fix**: Always use `scripts/backup-partitions-win.ps1`, which copies `Process.StandardOutput.BaseStream` directly to a `FileStream` and verifies SHA256 per partition.
+
+### 5. Windows Only Sees USB Serial (`COMx`), No USB Ethernet Gadget
+- **Symptoms**: Device Manager shows `USB 串行设备 (COMx)` with no Microsoft RNDIS option.
+- **Fix**: Boot image is compiled with `CONFIG_USB_ETH_EEM=n` (CDC ECM). Attach the gadget (`0525:a4a2`) to WSL2 using `usbipd bind --busid <ID> --force && usbipd attach --wsl --busid <ID>`, then run `modprobe cdc_ether` inside WSL2. (If `usb0` stays `DOWN` after a phone reboot, replug the USB cable once.)
+
+### 6. `droid-juicer` Overwrites Custom `boot` Partition or Cannot Find `xiaomi,dipper.toml`
+- **Fix**: Set `commands = []` in `/etc/droid-juicer/config.toml` so `droid-juicer` never invokes `zz-qcom-bootimg`, and place `xiaomi,dipper.toml` in **both** `/usr/share/droid-juicer/configs/` and `/usr/share/droid-juicer/devices/`.
+
+### 7. `qcom_pmi8998_charger` Fails to Reload at Runtime (`-EEXIST: Couldn't set wake irq`)
+- **Fix**: Do not `rmmod && modprobe qcom_pmi8998_charger` at runtime; repack the patched `.ko` into the `boot.img` zstd initramfs (already included in the Release `dipper-boot-6.12.117-server.img`).
+
+### 8. CPU Hits 97°C Under Sustained Load (`cooling_device` Stays at `0`)
+- **Root Cause**: Mainline `sdm845` `thermal_zone` trip points (90°C/95°C) lack active `cpufreq` cooling device bindings.
+- **Fix**: Enable `mi8-thermal-guard.service` for 5-tier performance-laptop style dynamic throttling (`86 / 91 / 95 / 99°C` CPU & `42 / 43.5 / 44.5 / 46°C` battery triggers).
+
+### 9. Hardware Clock (`rtc0`) Resets to `1970-04-05` After Offline Reboot
+- **Root Cause**: Mainline `qcom-pm8xxx-rtc` is read-only on PM8998.
+- **Fix**: Install and enable `fake-hwclock` (included in `scripts/install-on-device.sh`).
+
+### 10. Ext4 Corruption After Unclean Hard Reboot
+- **Symptoms**: Broken `.nmconnection`, malformed `/etc/apt/sources.list.d/*` files containing fragments of other files.
+- **Fix**: Boot persistent TWRP (Power + Vol Up), run `adb -s <SERIAL> shell e2fsck -fy /dev/block/bootdevice/by-name/userdata`, remove corrupted files, and recreate them cleanly.

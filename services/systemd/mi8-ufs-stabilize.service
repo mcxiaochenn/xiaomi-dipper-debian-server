@@ -1,0 +1,13 @@
+[Unit]
+Description=Stabilize Samsung UFS on SDM845 (disable clkscale/clkgate/hibern8/rpm)
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'U=/sys/bus/platform/devices/1d84000.ufshc; echo on > $U/power/control; echo 0 > $U/rpm_lvl; echo 0 > $U/clkscale_enable; echo 0 > $U/clkgate_enable; echo 0 > $U/auto_hibern8'
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,23 @@
+# Local backups, firmware blobs, and large images (NEVER commit!)
+backup/
+release-staging/
+*.img
+*.img.xz
+*.tar.gz
+*.tar.xz
+*.deb
+*.ko
+*.mbn
+*.bin
+*.sha256
+*.sha256sums
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.bak
+__pycache__/
+*.pyc
+.vscode/
+.idea/

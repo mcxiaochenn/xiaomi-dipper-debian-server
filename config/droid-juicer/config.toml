@@ -1,0 +1,4 @@
+# Disabled zz-qcom-bootimg so droid-juicer does not overwrite dipper-boot-6.12.91-1.img
+# with the generic sdm845 vmlinuz from /boot (which lacks dipper DTB & patches).
+[postprocess]
+commands = []

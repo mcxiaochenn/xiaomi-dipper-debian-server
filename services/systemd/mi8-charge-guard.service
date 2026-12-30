@@ -1,0 +1,6 @@
+[Unit]
+Description=Mi 8 60%-80% Hardware Charge Limit Guard
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/mi8-charge-guard.sh

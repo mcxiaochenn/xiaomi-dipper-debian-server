@@ -1,0 +1,12 @@
+[Unit]
+Description=Mi 8 Performance-Style Dynamic Thermal Guard
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/bin/mi8-thermal-guard.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
