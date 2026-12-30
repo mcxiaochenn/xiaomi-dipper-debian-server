@@ -26,7 +26,7 @@ Options:
   --with-cn-mirror       Switch Debian 13 (Trixie) apt source to USTC mirror & disable Mobian repo
   --locale-zh            Configure Asia/Shanghai timezone and zh_CN.UTF-8 locale
   --keep-desktop         Keep greetd/Phosh GUI enabled (default: disable for pure TTY server)
-  --skip-tools           Skip installing htop, tmux, curl, fake-hwclock
+  --skip-tools           Skip installing htop, tmux, curl, fake-hwclock, earlyoom
   -h, --help             Show this help message
 EOF
 }
@@ -47,6 +47,7 @@ echo "[1/7] Installing APT, sysctl, udev, and droid-juicer configs..."
 install -D -m 644 "$REPO_ROOT/config/apt/99mi8-apt.conf" /etc/apt/apt.conf.d/99mi8-apt.conf
 install -D -m 644 "$REPO_ROOT/config/sysctl/99-mi8-server.conf" /etc/sysctl.d/99-mi8-server.conf
 install -D -m 644 "$REPO_ROOT/config/zram/zram-generator.conf" /etc/systemd/zram-generator.conf
+install -D -m 644 "$REPO_ROOT/config/earlyoom/earlyoom" /etc/default/earlyoom
 install -D -m 644 "$REPO_ROOT/config/udev/99-dipper-typec-sink.rules" /etc/udev/rules.d/99-dipper-typec-sink.rules
 install -D -m 644 "$REPO_ROOT/config/udev/99-dipper-ufs-stabilize.rules" /etc/udev/rules.d/99-dipper-ufs-stabilize.rules
 install -D -m 644 "$REPO_ROOT/config/droid-juicer/config.toml" /etc/droid-juicer/config.toml
@@ -76,11 +77,12 @@ else
 fi
 
 if [ "$INSTALL_TOOLS" -eq 1 ]; then
-  echo "[3/7] Installing essential tools & fake-hwclock (PM8998 RTC fallback)..."
+  echo "[3/7] Installing essential tools, earlyoom & fake-hwclock (PM8998 RTC fallback)..."
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -y -qq htop tmux curl fake-hwclock python3
+  apt-get install -y -qq htop tmux curl fake-hwclock python3 earlyoom
   fake-hwclock save || true
+  systemctl enable --now earlyoom || true
 else
   echo "[3/7] Skipping package installation..."
 fi

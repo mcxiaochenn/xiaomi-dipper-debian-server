@@ -1,0 +1,4 @@
+# Mi 8 (dipper) system-wide OOM freeze protection (/etc/default/earlyoom)
+# Trigger SIGTERM when avail RAM <= 6% AND free ZRAM <= 65% (used > ~2.8GiB on 8GiB ZRAM)
+# Trigger SIGKILL when avail RAM <= 3% AND free ZRAM <= 50% (used > ~4.0GiB on 8GiB ZRAM)
+EARLYOOM_ARGS="-m 6,3 -s 65,50 -r 0 --avoid '(^|/)(sshd|sshd-session|systemd|systemd-journald|mi8-panel|mi8-thermal-guard|tailscaled|NetworkManager|wpa_supplicant|dockerd|containerd|tmux)$' --prefer '(^|/)(java|node)$'"

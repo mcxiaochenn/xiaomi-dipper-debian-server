@@ -53,3 +53,13 @@ Real-world issues encountered while turning Xiaomi Mi 8 (`dipper`, SDM845) into 
   1. Install `config/udev/99-dipper-ufs-stabilize.rules` so UFS stays locked at `power/control=on` & `rpm_lvl=0` even across `udev` upgrades.
   2. Set `update_initramfs=no` in `/etc/initramfs-tools/update-initramfs.conf` (custom kernel lives in the Android `boot` partition, not `/boot/initrd.img-*`).
   3. If already stuck, reboot (verify `boot` SHA256 & `e2fsck -fn` in TWRP if desired), then run `sudo dpkg --configure -a`.
+
+### 12. Heavy JVM / Multi-Threaded Workloads Freeze All User-Space Processes (ZRAM Thrashing + UFS Dirty-Page Stall)
+- **Symptoms**: Under sudden high memory + write I/O load (e.g., launching a modded Minecraft Fabric/C2ME server right after large file extraction), TCP handshakes on wired Ethernet may still succeed, yet `sshd`, `mi8-panel`, and `journald` become completely unresponsive until a hard power-button reboot.
+- **Root Cause**:
+  1. With `5.5 GiB` RAM + `8 GiB` ZRAM and `vm.swappiness=100`, actively scanned heaps (such as JVM GC) pushed into ZRAM trigger severe compress/decompress thrashing while the kernel OOM killer never fires because ZRAM still reports free swap.
+  2. Default `vm.dirty_ratio=15` (~840 MB) allows hundreds of megabytes of dirty pages to accumulate and then flush simultaneously into the shallow-queue UFS (`nr_requests=31`), stalling all user-space processes waiting on I/O.
+- **Fix**:
+  1. Apply the updated `config/sysctl/99-mi8-server.conf` (`vm.swappiness=60`, `vm.watermark_scale_factor=100`, `vm.min_free_kbytes=65536`, `vm.dirty_background_bytes=64M`, `vm.dirty_bytes=192M`).
+  2. Install and enable `earlyoom` with `config/earlyoom/earlyoom` (`-m 6,3 -s 65,50`, protecting `sshd`/`mi8-panel`/`mi8-thermal-guard`/`tailscaled`/`NetworkManager`/`dockerd`/`tmux` and preferring runaway `java`/`node` processes).
+  3. For JVM servers on SDM845, cap heap and worker threads (e.g., `-Xms512M -Xmx2G -XX:ActiveProcessorCount=4`).
